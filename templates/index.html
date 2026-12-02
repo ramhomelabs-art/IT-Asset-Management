@@ -1,0 +1,1138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ brand.brand_name }}</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <script src="/static/js/vendor/apexcharts.min.js"></script>
+  <script src="/static/js/vendor/qrcode.min.js"></script>
+  <link rel="stylesheet" href="/static/css/app.css" />
+  <link rel="stylesheet" href="/static/css/theme.css" />
+  <style>:root { --brand: {{ brand.brand_color }}; }</style>
+</head>
+<body>
+
+  <!-- DEDICATED LOGIN PAGE -->
+  <div id="login-screen" class="login-screen {{ 'hidden' if authenticated else '' }}">
+    <div class="login-card">
+      <div style="display:flex; align-items:center; gap:12px; margin-bottom:24px;">
+        <div class="brand-mark" id="login-brand-code" aria-label="IT Asset Portal"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linejoin="round"><path d="M12 2L20 6.5V17.5L12 22L4 17.5V6.5L12 2Z"/><path d="M4 6.5L12 11L20 6.5M12 11V22"/></svg></div>
+        <div>
+          <h2 style="font-size:19px; color:var(--navy-dark);" id="login-brand-name">{{ brand.brand_name }}</h2>
+          <span style="font-size:12.5px; color:var(--muted);">IT Asset Management</span>
+        </div>
+      </div>
+      <div class="form-grid" style="grid-template-columns:1fr; gap:14px;">
+        <div class="field">
+          <label>Login ID, Email, or Full Name</label>
+          <input id="login-username" placeholder="Enter Login ID, Email, or Name" onkeydown="if(event.key==='Enter') submitLogin()" />
+        </div>
+        <div class="field">
+          <label>Password</label>
+          <input type="password" id="login-password" placeholder="Enter password" onkeydown="if(event.key==='Enter') submitLogin()" />
+        </div>
+        <button class="btn btn-primary" style="width:100%; justify-content:center; padding:11px;" onclick="submitLogin()">Sign In</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- APP SHELL -->
+  <div id="app-shell" class="app-shell {{ '' if authenticated else 'hidden' }}">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand-bar">
+        <div class="brand-left">
+          <div class="brand-mark" id="sb-brand-code" aria-label="IT Asset Portal"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linejoin="round"><path d="M12 2L20 6.5V17.5L12 22L4 17.5V6.5L12 2Z"/><path d="M4 6.5L12 11L20 6.5M12 11V22"/></svg></div>
+          <span class="brand-text" id="sb-brand-name">{{ brand.brand_name }}</span>
+        </div>
+        <button class="collapse-btn" onclick="toggleSidebar()" title="Collapse Sidebar">⇄</button>
+      </div>
+
+      <div class="nav-section-label">Inventory</div>
+      <div class="nav-item active" id="nav-dashboard" onclick="switchTab('dashboard', this)">
+        <span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg><span class="nav-text">Dashboard</span></span>
+      </div>
+      <div class="nav-item" id="nav-assets" onclick="switchTab('assets', this)">
+        <span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span class="nav-text">IT Assets</span></span>
+      </div>
+      <div class="nav-item" id="nav-storage" onclick="switchTab('storage', this)">
+        <span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg><span class="nav-text">Accessories</span></span>
+      </div>
+      <div class="nav-item" id="nav-standby" onclick="switchTab('standby', this)">
+        <span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg><span class="nav-text">Standby</span></span>
+      </div>
+      <div class="nav-item" id="nav-movement" onclick="switchTab('movement', this)">
+        <span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/></svg><span class="nav-text">Asset Movement</span></span>
+      </div>
+      <div class="nav-item" id="nav-scrap" onclick="switchTab('scrap', this)">
+        <span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg><span class="nav-text">Scrap Register</span></span>
+      </div>
+      <div class="nav-item" id="nav-audit" onclick="switchTab('audit', this)">
+        <span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><circle cx="12" cy="12" r="9"/></svg><span class="nav-text">Audit</span></span>
+      </div>
+      <div class="nav-item" id="nav-handover" onclick="switchTab('handover', this)">
+        <span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg><span class="nav-text">Shift Handover</span></span>
+      </div>
+      <div class="nav-item" id="nav-maintenance" onclick="switchTab('maintenance', this)">
+        <span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg><span class="nav-text">Maintenance</span></span>
+      </div>
+      <div class="nav-item" id="nav-my-assets" onclick="switchTab('my-assets', this)">
+        <span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg><span class="nav-text">My Assets</span></span>
+      </div>
+
+      <div id="admin-nav-label" class="nav-section-label">Governance</div>
+      <div class="nav-item" id="nav-approvals" onclick="switchTab('approvals', this)">
+        <span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><span class="nav-text">Approvals</span></span>
+        <span class="nav-badge hidden" id="nav-approval-count">0</span>
+      </div>
+      <div class="nav-item" id="nav-history" onclick="switchTab('history', this)">
+        <span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span class="nav-text">Logs</span></span>
+      </div>
+      <div class="nav-item" id="nav-settings" onclick="switchTab('settings', this)">
+        <span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span class="nav-text">Settings</span></span>
+      </div>
+      <div class="nav-item" id="nav-rbac" onclick="switchTab('rbac', this)">
+        <span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="nav-text">Users</span></span>
+      </div>
+
+      <div class="sidebar-footer">
+        <div id="session-timer">Session: 0m 0s</div>
+      </div>
+    </aside>
+
+    <div class="main" id="main-area">
+      <header class="topbar">
+        <div class="page-title" id="page-title">Dashboard</div>
+        <div class="topbar-actions">
+          <button class="bell-btn" onclick="toggleAlerts()" title="Alerts & Reminders">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <span class="bell-count hidden" id="alert-count">0</span>
+          </button>
+          <div class="alerts-drawer" id="alerts-drawer">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+              <strong style="font-size:13.5px;">Notifications & Alerts</strong>
+              <button class="btn btn-outline btn-sm" onclick="toggleAlerts()">Close</button>
+            </div>
+            <div id="alerts-list"></div>
+          </div>
+
+          <button class="btn btn-outline btn-sm" onclick="openMySignatureModal()">My Signature</button>
+          <a href="/api/export/excel" class="btn btn-outline btn-sm">Export Excel</a>
+          <div class="user-pill">
+            <span id="current-user-label">{{ user_ctx.staff_name }}</span>
+            <span id="current-role-badge" class="role-tag">{{ user_ctx.role }}</span>
+          </div>
+          <button class="btn btn-danger btn-sm" onclick="logout()">Logout</button>
+        </div>
+      </header>
+
+      <div class="content" id="main-content" style="opacity:0; transition:opacity 0.15s ease;">
+        <!-- DASHBOARD -->
+        <section id="tab-dashboard">
+          <div class="dash-action-bar" id="dash-action-bar">
+            <div class="dash-pills" id="dash-quick-pills"></div>
+            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+              <span style="display:inline-flex; align-items:center; gap:6px; font-size:11.5px; color:#A7F3D0; background:rgba(16,185,129,0.16); border:1px solid rgba(16,185,129,0.35); padding:4px 10px; border-radius:999px; font-weight:700;"><span style="width:7px; height:7px; border-radius:50%; background:#10B981; display:inline-block;"></span>Live</span>
+              <span id="dash-last-updated" style="font-size:11.5px; color:#CBD5E1;"></span>
+              <button class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.95); color:#0F172A;" onclick="switchTab('audit')">Start Audit</button>
+              <button class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.95); color:#0F172A;" onclick="switchTab('movement')">New Movement</button>
+              <button class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.95); color:#0F172A;" onclick="openStorageModal()">+ Accessory</button>
+              <button class="btn btn-primary btn-sm" onclick="openAssetModal()">+ IT Asset</button>
+            </div>
+          </div>
+
+          <div class="kpi-section-title">IT Assets Overview</div>
+          <div class="kpi-grid-6" id="kpi-row-1"></div>
+
+          <div class="kpi-section-title">Accessories & Governance</div>
+          <div class="kpi-grid-6" id="kpi-row-2"></div>
+
+          <div class="bento-grid">
+            <div class="card col-4">
+              <div class="card-header"><div><div class="card-title">System Health & Utilization</div><div class="card-sub">Utilization, audit verification & stock health</div></div></div>
+              <div id="apex-radial" style="min-height:260px;"></div>
+            </div>
+            <div class="card col-8">
+              <div class="card-header"><div><div class="card-title">7-Day Activity &amp; Audit Trend</div><div class="card-sub">Logged system activity per day</div></div></div>
+              <div id="apex-activity" style="min-height:260px;"></div>
+            </div>
+            <div class="card col-4">
+              <div class="card-header"><div><div class="card-title">Inventory Status Split</div><div class="card-sub">IT Assets & Accessories allocation</div></div></div>
+              <div id="apex-status" style="min-height:260px;"></div>
+            </div>
+            <div class="card col-4">
+              <div class="card-header"><div><div class="card-title">Inventory by Category</div><div class="card-sub">Combined IT Assets & Accessories</div></div></div>
+              <div id="apex-category" style="min-height:260px;"></div>
+            </div>
+            <div class="card col-4">
+              <div class="card-header"><div><div class="card-title">Accessories Stock vs Minimum</div><div class="card-sub">Click any item to inspect units</div></div></div>
+              <div id="storage-bars" style="max-height:260px; overflow-y:auto;"></div>
+            </div>
+            <div class="card col-6">
+              <div class="card-header"><div><div class="card-title">Location Breakdown</div><div class="card-sub">Active IT Assets & Accessories by location</div></div></div>
+              <div id="apex-location" style="min-height:250px;"></div>
+            </div>
+            <div class="card col-6">
+              <div class="card-header"><div><div class="card-title">Top Asset Custodians</div><div class="card-sub">Permanent / In-Use hardware per employee</div></div></div>
+              <div id="apex-assignees" style="min-height:250px;"></div>
+            </div>
+
+            <!-- Dashboard Operational Tables -->
+            <div class="card col-12">
+              <div class="card-header"><div><div class="card-title">Active Attention Queue</div><div class="card-sub">Items needing immediate action (Low Stock, Standby Due, Expiring Warranties)</div></div></div>
+              <div class="table-wrap"><table><thead><tr><th>Type</th><th>Item / Asset</th><th>Status / Due</th><th style="text-align:right;">Action</th></tr></thead><tbody id="dash-attention-tbody"></tbody></table></div>
+            </div>
+            <div class="card col-6">
+              <div class="card-header"><div class="card-title">Active Standby Loans</div></div>
+              <div class="table-wrap"><table><thead><tr><th>Asset ID</th><th>Category</th><th>Issued To</th><th>Return Due</th><th>Status</th></tr></thead><tbody id="dash-standby-tbody"></tbody></table></div>
+            </div>
+            <div class="card col-6">
+              <div class="card-header"><div class="card-title">Latest 5 Shift Handovers</div></div>
+              <div class="table-wrap"><table><thead><tr><th>Date</th><th>Outgoing</th><th>Incoming</th><th>Checklist</th><th>Audit</th></tr></thead><tbody id="dash-handover-tbody"></tbody></table></div>
+            </div>
+            <div class="card col-6">
+              <div class="card-header"><div class="card-title">Recent Asset Movements & DCs</div></div>
+              <div class="table-wrap"><table><thead><tr><th>Date</th><th>Item</th><th>From &rarr; To</th><th>DC #</th><th>Status</th></tr></thead><tbody id="dash-movements-tbody"></tbody></table></div>
+            </div>
+            <div class="card col-6">
+              <div class="card-header"><div class="card-title">Live System Activity Feed</div></div>
+              <div class="table-wrap"><table><thead><tr><th>Time</th><th>User</th><th>Action</th><th>Summary</th></tr></thead><tbody id="dash-activity-tbody"></tbody></table></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- IT ASSETS -->
+        <section id="tab-assets" class="hidden">
+          <div class="toolbar">
+            <div class="toolbar-left">
+              <input type="text" id="asset-search" placeholder="Search ID, item, serial, assignee..." oninput="renderAssets()" style="width:240px" />
+              <select id="asset-filter-status" onchange="renderAssets()"><option value="">All Statuses</option></select>
+              <select id="asset-filter-cat" onchange="renderAssets()"><option value="">All Categories</option></select>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;" id="assets-write-actions">
+              <button class="btn btn-outline hidden" id="btn-bulk-qr" onclick="bulkPrintAssetQr()">Print QR Labels</button>
+              <button class="btn btn-outline hidden" id="btn-bulk-movement" onclick="bulkMoveToMovement()">Bulk Movement</button>
+              <button class="btn btn-danger hidden" id="btn-bulk-scrap" onclick="bulkMoveToScrap()">Bulk Scrap</button>
+              <button class="btn btn-outline" onclick="openModal('bulk-modal')">Bulk Import</button>
+              <button class="btn btn-primary" onclick="openAssetModal()">Add Asset</button>
+            </div>
+          </div>
+          <div id="assets-explorer"></div>
+          <div class="table-wrap hidden" id="assets-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:32px;"><input type="checkbox" id="assets-select-all" onchange="toggleAllAssets(this.checked)"></th>
+                  <th class="sortable" onclick="sortAssets('asset_id', this)">Asset ID</th>
+                  <th class="sortable" onclick="sortAssets('category', this)">Category</th>
+                  <th class="sortable" onclick="sortAssets('item_description', this)">Description</th>
+                  <th class="sortable" onclick="sortAssets('make_model', this)">Model</th>
+                  <th class="sortable" onclick="sortAssets('serial_number', this)">Serial</th>
+                  <th class="sortable" onclick="sortAssets('quantity', this)">Qty</th>
+                  <th class="sortable" onclick="sortAssets('condition', this)">Condition</th>
+                  <th class="sortable" onclick="sortAssets('status', this)">Status</th>
+                  <th class="sortable" onclick="sortAssets('location', this)">Location</th>
+                  <th class="sortable" onclick="sortAssets('assigned_to', this)">Assigned To</th>
+                  <th class="sortable" onclick="sortAssets('verification', this)">Verification</th>
+                  <th class="sortable" onclick="sortAssets('created_by', this)">Owner</th>
+                  <th style="text-align:right;">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="assets-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- STORAGE -->
+        <section id="tab-storage" class="hidden">
+          <div class="toolbar">
+            <div class="toolbar-left">
+              <input type="text" id="storage-search" placeholder="Search locker ID, accessory, location..." oninput="renderStorage()" style="width:240px" />
+              <select id="storage-filter-status" onchange="renderStorage()"><option value="">All Stock</option><option value="LOW">Low Stock</option><option value="OK">Healthy</option></select>
+            </div>
+            <button class="btn btn-primary" id="storage-write-btn" onclick="openStorageModal()">Add Accessory</button>
+          </div>
+          <div id="storage-explorer"></div>
+          <div class="table-wrap hidden" id="storage-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th class="sortable" onclick="sortStorage('storage_id', this)">Storage ID</th>
+                  <th class="sortable" onclick="sortStorage('location', this)">Location</th>
+                  <th class="sortable" onclick="sortStorage('category', this)">Category</th>
+                  <th class="sortable" onclick="sortStorage('item_description', this)">Description</th>
+                  <th class="sortable" onclick="sortStorage('serial_number', this)">Serial No.</th>
+                  <th class="sortable" onclick="sortStorage('quantity', this)">Total</th>
+                  <th class="sortable" onclick="sortStorage('issued_allocated', this)">Issued</th>
+                  <th class="sortable" onclick="sortStorage('available_stock', this)">Available</th>
+                  <th class="sortable" onclick="sortStorage('minimum_stock', this)">Minimum</th>
+                  <th class="sortable" onclick="sortStorage('stock_status', this)">Status</th>
+                  <th class="sortable" onclick="sortStorage('condition', this)">Condition</th>
+                  <th class="sortable" onclick="sortStorage('created_by', this)">Owner</th>
+                  <th style="text-align:right;">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="storage-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- STANDBY -->
+        <section id="tab-standby" class="hidden">
+          <div class="toolbar">
+            <div class="toolbar-left"><span style="font-size:13px; color:var(--muted);">Active standby loans with automated due-date countdowns</span></div>
+            <div style="display:flex; gap:8px;">
+              <button class="btn btn-outline" onclick="openStandbyHistoryModal()">History</button>
+              <button class="btn btn-primary" id="standby-write-btn" onclick="openLoanerModal()">Issue Standby</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Asset ID</th><th>Category</th><th>Item</th><th>Serial No.</th><th>Assign Type</th><th>Issued To</th><th>Issued Date</th><th>Return Due</th><th>Countdown</th><th>Purpose</th><th>Actions</th></tr></thead>
+              <tbody id="standby-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- ASSET MOVEMENT -->
+        <section id="tab-movement" class="hidden">
+          <div class="toolbar">
+            <div class="toolbar-left"><span style="font-size:13px; color:var(--muted);">Active location-to-location asset transfers (completed transfers are in History)</span></div>
+            <div style="display:flex; gap:8px;">
+              <button class="btn btn-outline" onclick="openMovementHistoryModal()">History</button>
+              <button class="btn btn-primary" id="movement-write-btn" onclick="openMovementModal()">New Asset Movement</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Date</th><th>Source</th><th>Asset / Storage ID</th><th>Description</th><th>Serial No.</th><th>Qty</th><th>From Location</th><th>To Location</th><th>DC Number</th><th>Document</th><th>Moved By</th><th>Status</th><th style="text-align:right;">Actions</th></tr></thead>
+              <tbody id="movement-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- SCRAP -->
+        <section id="tab-scrap" class="hidden">
+          <div class="toolbar">
+            <div class="toolbar-left">
+              <input type="text" id="scrap-search" placeholder="Search asset ID, serial, buyer, cert..." oninput="renderScrapTable()" />
+              <select id="scrap-filter-status" onchange="renderScrapTable()">
+                <option value="">All Disposal Status</option>
+                <option value="Approved">Pending Disposal</option>
+                <option value="Disposed - Sold">Disposed - Sold</option>
+                <option value="Disposed - E-Waste Certified">Disposed - E-Waste Certified</option>
+              </select>
+            </div>
+            <div style="font-size:12.5px; color:var(--muted);" id="scrap-summary-text"></div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Asset / Scrap ID</th><th>Category</th><th>Item</th><th>Serial No.</th><th>Qty</th><th>Scrap Date</th><th>Reason</th><th>Method</th><th>Disposal Status</th><th>Buyer / Recycler &amp; Cert</th><th style="text-align:right;">Actions</th></tr></thead>
+              <tbody id="scrap-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- AUDIT -->
+        <section id="tab-audit" class="hidden">
+          <div class="card" style="margin-bottom:14px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+              <div>
+                <div class="card-title">Daily Shift IT Asset Audit</div>
+                <div class="card-sub">Complete asset audit before logging Shift Handover. Handover without completed audit marks IT Assets as Pending.</div>
+              </div>
+              <div style="display:flex; align-items:center; gap:12px; min-width:260px;">
+                <div class="progress-track" style="flex:1; min-width:120px; height:10px;"><div class="progress-fill" id="audit-progress-bar" style="width:0%; background:#10B981;"></div></div>
+                <span id="audit-progress-text" style="font-size:13px; font-weight:700;">0/0 (0%)</span>
+                <span id="audit-status-pill"></span>
+              </div>
+            </div>
+          </div>
+          <div class="card" style="margin-bottom:12px; padding:12px 16px;">
+            <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
+              <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px; flex:1;">
+                <strong style="font-size:13px;">Scanner Audit:</strong>
+                <input type="text" id="audit-scan-input" placeholder="Scan QR / Barcode or type Asset ID / Storage ID / Serial & press Enter..." onkeydown="if(event.key==='Enter') submitAuditScan()" style="flex:1; min-width:240px;" />
+                <button class="btn btn-primary btn-sm" onclick="submitAuditScan()">Scan &amp; Verify</button>
+                <button class="btn btn-outline btn-sm" id="audit-cam-btn" onclick="toggleAuditCamera()">Camera Scan</button>
+              </div>
+              <span id="audit-scan-result" class="badge b-green hidden"></span>
+            </div>
+            <video id="audit-cam-video" class="hidden" muted playsinline style="margin-top:10px; max-width:320px; border-radius:10px; border:1px solid var(--border);"></video>
+          </div>
+          <div class="toolbar">
+            <div class="toolbar-left">
+              <button class="btn btn-primary btn-sm" id="audit-tab-assets-btn" onclick="switchAuditMode('assets')">IT Assets</button>
+              <button class="btn btn-outline btn-sm" id="audit-tab-acc-btn" onclick="switchAuditMode('accessories')">Accessories</button>
+              <input class="search-input" id="audit-search" placeholder="Search ID, category, location..." oninput="renderAudit()">
+            </div>
+            <div id="audit-write-actions" style="display:flex; gap:8px;">
+              <button class="btn btn-outline" onclick="auditSelected()">Audit Selected</button>
+              <button class="btn btn-primary" onclick="auditAll()">Complete Full Audit</button>
+            </div>
+          </div>
+          <div class="table-wrap" id="audit-assets-wrap">
+            <table>
+              <thead><tr>
+                <th style="width:32px;"><input type="checkbox" id="audit-select-all" onchange="toggleAuditAll(this.checked)"></th>
+                <th>Asset ID</th><th>Category</th><th>Item</th><th>Serial No.</th><th>Location</th><th>Assigned To</th><th>Last Verified</th><th>Next Due</th><th>Verified By</th><th>Verification</th><th style="text-align:right;">Action</th>
+              </tr></thead>
+              <tbody id="audit-tbody"></tbody>
+            </table>
+          </div>
+          <div class="table-wrap hidden" id="audit-acc-wrap">
+            <table>
+              <thead><tr>
+                <th style="width:32px;"><input type="checkbox" id="audit-acc-select-all" onchange="toggleAuditAccAll(this.checked)"></th>
+                <th>Storage ID</th><th>Asset ID</th><th>Site</th><th>Location</th><th>Category</th><th>Description</th><th>Qty (Avail/Total)</th><th>Last Checked</th><th>Next Due</th><th>Checked By</th><th>Verification</th><th style="text-align:right;">Action</th>
+              </tr></thead>
+              <tbody id="audit-acc-tbody"></tbody>
+            </table>
+          </div>
+          <div class="card" style="margin-top:18px;">
+            <div class="card-header"><div class="card-title">Audit History & Verification Log</div><div class="card-sub">Complete record of all audits and pending triggers</div></div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Timestamp</th><th>Audited By</th><th>Asset / Scope</th><th>Action</th><th>Details</th></tr></thead>
+                <tbody id="audit-history-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- SHIFT HANDOVER -->
+        <section id="tab-handover" class="hidden">
+          <div class="toolbar">
+            <div class="toolbar-left"><span style="font-size:13px; color:var(--muted);">Shift-to-shift checklist and incident handoff log</span></div>
+            <button class="btn btn-primary" id="handover-write-btn" onclick="openHandoverModal()">Log Handover</button>
+          </div>
+      <div class="table-wrap">
+            <table>
+              <thead><tr><th>Date</th><th>Outgoing</th><th>Incoming</th><th>Checklist</th><th>Audit Status</th><th>Missing</th><th>Damaged</th><th>Pending Actions</th><th>Notes</th><th>Actions</th></tr></thead>
+              <tbody id="handover-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- APPROVALS -->
+        <section id="tab-approvals" class="hidden">
+          <div class="card">
+            <div class="card-header">
+              <div><div class="card-title">Change Approvals</div><div class="card-sub">Non-admin modifications wait here until approved or rejected</div></div>
+              <div style="display:flex; gap:6px;">
+                <button class="btn btn-primary btn-sm" id="app-tab-pending" onclick="setApprovalTab('Pending')">Pending (<span id="app-cnt-pending">0</span>)</button>
+                <button class="btn btn-outline btn-sm" id="app-tab-reviewed" onclick="setApprovalTab('Reviewed')">Approved / Rejected (<span id="app-cnt-reviewed">0</span>)</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>ID</th><th>Requested By</th><th>Timestamp</th><th>Section</th><th>Action</th><th>Summary</th><th>Status</th><th>Decision</th></tr></thead>
+                <tbody id="approvals-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- HISTORY & LOGS -->
+        <section id="tab-history" class="hidden">
+          <div class="card" style="margin-bottom:18px;">
+            <div class="card-header">
+              <div class="card-title">User Sessions</div>
+              <a href="/api/history/export" class="btn btn-outline btn-sm">Export Audit Excel</a>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Staff Name</th><th>Role</th><th>Status</th><th>Device & IP</th><th>Login Time</th><th>Duration</th><th>Actions</th></tr></thead>
+                <tbody id="sessions-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-header"><div class="card-title">System Audit Log</div></div>
+            <div class="toolbar">
+              <div class="toolbar-left">
+                <input id="hist-q" placeholder="Search summary, record, user..." oninput="loadHistory()" style="width:220px;" />
+                <select id="hist-section" onchange="loadHistory()">
+                  <option value="">All Sections</option>
+                  <option>IT Assets</option><option value="Storage">Accessories</option><option>Standby</option>
+                  <option>Shift Handover</option><option>Approvals</option><option>RBAC</option><option>Session</option><option>Security</option><option>Settings</option>
+                </select>
+                <select id="hist-action" onchange="loadHistory()">
+                  <option value="">All Actions</option>
+                  <option>Login</option><option>Logout</option><option>Create</option><option>Update</option>
+                  <option>Delete</option><option>ApprovalRequested</option><option>Approved</option><option>Rejected</option>
+                  <option>BulkImport</option><option>StandbyIssue</option><option>ReturnedToStock</option><option>StandbyExtend</option><option>UpdatePermissions</option>
+                </select>
+                <select id="hist-limit" onchange="loadHistory()">
+                  <option value="10" selected>Show 10</option>
+                  <option value="20">Show 20</option>
+                  <option value="30">Show 30</option>
+                  <option value="50">Show 50</option>
+                  <option value="100">Show 100</option>
+                </select>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Timestamp</th><th>User</th><th>Section</th><th>Record</th><th>Action</th><th>Summary</th><th>Diff</th></tr></thead>
+                <tbody id="history-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- SETTINGS & BRAND -->
+        <section id="tab-settings" class="hidden">
+          <div class="card" style="margin-bottom:18px;">
+            <div class="card-header"><div class="card-title">Brand Configuration</div><button class="btn btn-primary btn-sm" onclick="switchTab('server-manager')">Server Manager</button></div>
+            <div class="form-grid" style="align-items:end;">
+              <div class="field"><label>Brand Name</label><input id="set-brand-name" /></div>
+              <div class="field"><label>Short Code</label><input id="set-brand-code" maxlength="4" /></div>
+              <div class="field"><label>Accent Color</label><input type="color" id="set-brand-color" value="#2563EB" style="height:38px; padding:3px;" /></div>
+              <div><button class="btn btn-primary" onclick="saveBrandSettings()">Save Brand</button></div>
+            </div>
+          </div>
+          <div class="card" style="margin-bottom:18px;">
+            <div class="card-header"><div><div class="card-title">Audit Interval Configuration</div><div class="card-sub">Controls when verified IT Assets become Due on the Audit page</div></div></div>
+            <div class="form-grid" style="align-items:end;">
+              <div class="field"><label>Audit Interval</label>
+                <select id="set-audit-preset" onchange="toggleCustomAuditInput()">
+                  <option value="1">1 Day</option>
+                  <option value="7">1 Week (7 Days)</option>
+                  <option value="30">1 Month (30 Days)</option>
+                  <option value="90">3 Months (90 Days)</option>
+                  <option value="180">6 Months (180 Days)</option>
+                  <option value="365">12 Months (365 Days)</option>
+                  <option value="custom">Custom (Days / Date)</option>
+                </select>
+              </div>
+              <div class="field hidden" id="set-audit-days-wrap"><label>Custom Days</label><input type="number" id="set-audit-days" min="1" value="1" /></div>
+              <div class="field hidden" id="set-audit-date-wrap"><label>Or Target Due Date</label><input type="date" id="set-audit-date" onchange="syncCustomDateToDays()" /></div>
+              <div><button class="btn btn-primary" onclick="saveAuditSettings()">Save Audit Interval</button></div>
+            </div>
+          </div>
+          <div class="card" style="margin-bottom:18px;">
+            <div class="card-header"><div><div class="card-title">Allotment Form Word Template (.docx)</div><div class="card-sub">Used to fill asset &amp; employee details and generate the PDF Allotment Form</div></div></div>
+            <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px;">
+              <div>
+                <div style="font-size:13px; font-weight:700;" id="tpl-status-name">Loading template...</div>
+                <div style="font-size:12px; color:var(--muted);" id="tpl-status-meta"></div>
+              </div>
+              <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+                <a href="/api/settings/allotment-template/download" class="btn btn-outline btn-sm">Download Current (.docx)</a>
+                <button class="btn btn-danger btn-sm hidden" id="tpl-remove-btn" onclick="removeAllotmentTemplate()">Remove Custom Template</button>
+                <input type="file" id="tpl-file-input" accept=".docx" style="max-width:230px; padding:5px;" />
+                <button class="btn btn-primary btn-sm" onclick="uploadAllotmentTemplate()">Upload New Template</button>
+              </div>
+            </div>
+          </div>
+          <div class="toolbar">
+            <div class="toolbar-left">
+              <select id="new-list-name"></select>
+              <input type="text" id="new-list-value" placeholder="New dropdown value..." />
+              <button class="btn btn-primary" onclick="addListItem()">Add Option</button>
+            </div>
+          </div>
+          <div class="lists-grid" id="lists-grid"></div>
+        </section>
+
+        <!-- SERVER MANAGER -->
+        <section id="tab-server-manager" class="hidden">
+          <div class="toolbar">
+            <div class="toolbar-left"><button class="btn btn-outline btn-sm" onclick="switchTab('settings')">← Back to Settings</button></div>
+          </div>
+          <div class="card" style="margin-bottom:18px;">
+            <div class="card-header">
+              <div><div class="card-title">Service Status &amp; Version Update</div><div class="card-sub" id="srv-version-sub">Loading server info...</div></div>
+              <button class="btn btn-outline btn-sm" onclick="checkServerUpdates()">Check for Updates</button>
+            </div>
+            <div id="srv-info-grid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px,1fr)); gap:10px; font-size:13px; background:#F8FAFC; border:1px solid var(--border); border-radius:10px; padding:12px 16px;"></div>
+            <div id="srv-update-result" class="hidden" style="margin-top:12px; font-size:13px; padding:10px 14px; border-radius:8px; background:#EFF6FF; color:#1E40AF;"></div>
+          </div>
+
+          <div class="card" style="margin-bottom:18px;">
+            <div class="card-header"><div><div class="card-title">Automated Email &amp; Microsoft Teams Alerts</div><div class="card-sub">Dispatch Low Stock, Overdue Standby, Pending Approvals &amp; Warranty alerts</div></div></div>
+            <div class="form-grid" style="align-items:end;">
+              <div class="field"><label>Microsoft Teams Webhook URL</label><input id="notif-alert_teams_webhook" placeholder="https://outlook.office.com/webhook/..." /></div>
+              <div class="field"><label>Alert Recipients (Email To)</label><input id="notif-alert_email_to" placeholder="it-team@company.com" /></div>
+              <div class="field"><label>SMTP Host</label><input id="notif-alert_smtp_host" placeholder="smtp.office365.com" /></div>
+              <div class="field"><label>SMTP Port</label><input id="notif-alert_smtp_port" placeholder="587" /></div>
+              <div class="field"><label>SMTP Username</label><input id="notif-alert_smtp_user" placeholder="alerts@company.com" /></div>
+              <div class="field"><label>SMTP Password</label><input type="password" id="notif-alert_smtp_pass" placeholder="App password" /></div>
+            </div>
+            <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:12px;">
+              <button class="btn btn-primary btn-sm" onclick="saveNotificationSettings()">Save Notification Settings</button>
+              <button class="btn btn-outline btn-sm" onclick="dispatchAlertsNow()">Send Alert Digest Now</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header"><div><div class="card-title">Database Backup &amp; Restore Manager</div><div class="card-sub">Create SQLite snapshots, download backups, or restore safely</div></div><button class="btn btn-primary btn-sm" onclick="createBackupNow()">Create Backup Now</button></div>
+            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:12px;">
+              <input type="file" id="backup-restore-file" accept=".db" style="max-width:250px; padding:5px;" />
+              <button class="btn btn-danger btn-sm" onclick="uploadAndRestoreBackup()">Upload &amp; Restore (.db)</button>
+            </div>
+            <div class="table-wrap">
+              <table><thead><tr><th>Snapshot File</th><th>Size</th><th>Created</th><th style="text-align:right;">Actions</th></tr></thead><tbody id="backups-tbody"></tbody></table>
+            </div>
+          </div>
+        </section>
+
+        <!-- MAINTENANCE & SERVICE LOG -->
+        <section id="tab-maintenance" class="hidden">
+          <div class="toolbar">
+            <div class="toolbar-left"><span style="font-size:13px; color:var(--muted);">Preventive maintenance, RMA &amp; repair tracking</span></div>
+            <button class="btn btn-primary" id="maint-write-btn" onclick="openMaintModal()">Log Service / Repair</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Asset ID</th><th>Type</th><th>Vendor</th><th>Ticket Ref</th><th>Sent Date</th><th>Return Date</th><th>Cost</th><th>Status</th><th>Notes</th><th style="text-align:right;">Actions</th></tr></thead>
+              <tbody id="maint-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- EMPLOYEE SELF-SERVICE PORTAL -->
+        <section id="tab-my-assets" class="hidden">
+          <div class="card" style="margin-bottom:16px;">
+            <div class="card-header"><div><div class="card-title">My Assigned IT Assets</div><div class="card-sub">Hardware currently issued to you with Allotment Form PDFs</div></div></div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Asset ID</th><th>Category</th><th>Item</th><th>Serial No.</th><th>Status</th><th>Issued Date</th><th>Warranty / AMC</th><th>Form</th></tr></thead>
+                <tbody id="my-assets-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-header"><div><div class="card-title">My Assigned Accessories</div><div class="card-sub">Peripherals &amp; accessories allocated to your account</div></div></div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Unit Asset ID</th><th>Category</th><th>Description</th><th>Make / Model</th><th>Serial No.</th><th>Location</th><th>Status</th></tr></thead>
+                <tbody id="my-acc-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- RBAC & USERS -->
+        <section id="tab-rbac" class="hidden">
+          <div class="card" style="margin-bottom:18px;">
+            <div class="card-header"><div class="card-title">Role-Based Access Control (Roles & Page Permissions)</div></div>
+            <div class="toolbar">
+              <div class="toolbar-left">
+                <input id="role-new-name" placeholder="New role name (e.g. Auditor)" />
+                <input id="role-new-desc" placeholder="Description" style="width:240px;" />
+                <button class="btn btn-primary" onclick="createRole()">Create Role</button>
+              </div>
+              <div class="toolbar-left">
+                <select id="rbac-role-select" onchange="renderRbacMatrix()"></select>
+                <button class="btn btn-primary" onclick="saveRbacPermissions()">Save Permissions</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Page</th><th>Read</th><th>Write (Create/Edit)</th><th>Delete</th><th>Approve Changes</th></tr></thead>
+                <tbody id="rbac-matrix-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header"><div class="card-title">User Accounts & Role Assignment</div></div>
+            <div class="toolbar">
+              <div class="toolbar-left">
+                <input id="u-username" placeholder="Username (e.g. jdoe)" />
+                <input id="u-loginid" placeholder="Login ID (e.g. EMP101)" />
+                <input id="u-email" type="email" placeholder="Email ID (e.g. john@company.com)" style="width:200px;" />
+                <input id="u-fullname" placeholder="Full Name" />
+                <select id="u-role"></select>
+                <input type="password" id="u-password" placeholder="Initial password" />
+                <button class="btn btn-primary" onclick="createUser()">Create User</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Username</th><th>Login ID</th><th>Email ID</th><th>Full Name</th><th>Assigned Role</th><th>Created</th><th>Actions</th></tr></thead>
+                <tbody id="users-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODALS -->
+  <!-- UNIFIED ASSIGN / ACTION MODAL -->
+  <div class="modal-backdrop" id="assign-modal">
+    <div class="modal modal-sm">
+      <div class="modal-header"><span class="modal-title" id="assign-modal-title">Assign / Manage Item</span><button class="btn btn-outline btn-sm" onclick="closeModal('assign-modal')">Close</button></div>
+      <input type="hidden" id="as-type" />
+      <input type="hidden" id="as-id" />
+      <div style="display:flex; gap:6px; margin-bottom:14px; flex-wrap:wrap;">
+        <button class="btn btn-primary btn-sm" type="button" onclick="void(0)">Assign & Status</button>
+        <button class="btn btn-outline btn-sm" type="button" onclick="jumpFromAssignToMove()">Move Location</button>
+        <button class="btn btn-danger btn-sm hidden" id="as-scrap-btn" type="button" onclick="jumpFromAssignToScrap()">Move to Scrap</button>
+      </div>
+      <div class="form-grid" style="grid-template-columns:1fr;">
+        <div class="field"><label>Selected Item</label><input id="as-label" readonly style="background:#F8FAFC;" /></div>
+        <div class="field"><label>Assign Status *</label><select id="as-status" onchange="document.getElementById('as-ret-wrap').classList.toggle('hidden', this.value==='In Use')"><option value="In Use">In Use</option><option value="Temporary">Temporary</option><option value="Standby">Standby</option></select></div>
+        <div class="field hidden" id="as-qty-wrap"><label>Quantity to Assign *</label><input type="number" id="as-qty" min="1" value="1" /></div>
+        <div class="field"><label>Assign To (Employee / Dept) *</label><input id="as-assigned_to" list="staff-datalist-assign" placeholder="Select or type name..." /><datalist id="staff-datalist-assign"></datalist></div>
+        <div class="field"><label>Employee Email (for e-Sign Link)</label><input type="email" id="as-assigned_email" placeholder="employee@company.com" /></div>
+        <div class="field"><label>Department (for Allotment Form)</label><input id="as-department" placeholder="e.g. IBU Retail Operations" /></div>
+        <div class="field"><label>Job Title (for Allotment Form)</label><input id="as-job_title" placeholder="e.g. Customer Care Analyst" /></div>
+        <div class="field"><label>Manager (for Allotment Form)</label><input id="as-manager_name" placeholder="Manager name" /></div>
+        <div class="field"><label>Accessories (e.g. Laptop Bag, Charger)</label><input id="as-accessories" placeholder="Laptop Bag" /></div>
+        <div class="field hidden" id="as-ret-wrap"><label>Expected Return Date</label><input type="date" id="as-expected_return" /></div>
+        <div class="field"><label>Ticket / Reference</label><input id="as-ticket" placeholder="e.g. INC00123" /></div>
+        <div class="field"><label>Remarks</label><input id="as-remarks" placeholder="Optional notes" /></div>
+      </div>
+      <div class="modal-footer"><button class="btn btn-outline" onclick="closeModal('assign-modal')">Cancel</button><button class="btn btn-primary" onclick="submitAssign()">Save Assignment</button></div>
+    </div>
+  </div>
+
+  <!-- MOVE TO SCRAP MODAL -->
+  <div class="modal-backdrop" id="scrap-modal">
+    <div class="modal modal-sm">
+      <div class="modal-header"><span class="modal-title">Move to Scrap List</span><button class="btn btn-outline btn-sm" onclick="closeModal('scrap-modal')">Close</button></div>
+      <p style="font-size:12.5px; color:var(--muted); margin-bottom:12px;">This request will be queued for <strong>Admin Approval</strong>. Active / Storage counts will reduce once approved.</p>
+      <input type="hidden" id="sc-type" />
+      <input type="hidden" id="sc-id" />
+      <div class="form-grid" style="grid-template-columns:1fr;">
+        <div class="field"><label>Item</label><input id="sc-label" readonly style="background:#F8FAFC;" /></div>
+        <div class="field" id="sc-qty-wrap"><label>Quantity to Scrap</label><input type="number" id="sc-qty" min="1" value="1" /></div>
+        <div class="field"><label>Scrap Reason</label><select id="sc-reason"></select></div>
+        <div class="field"><label>Disposal Method</label><select id="sc-method"></select></div>
+        <div class="field"><label>Remarks</label><input id="sc-remarks" placeholder="Optional notes" /></div>
+      </div>
+      <div class="modal-footer"><button class="btn btn-outline" onclick="closeModal('scrap-modal')">Cancel</button><button class="btn btn-danger" onclick="submitMoveToScrap()">Submit for Scrap Approval</button></div>
+    </div>
+  </div>
+
+  <!-- SCRAP DISPOSAL & E-WASTE CERTIFICATE MODAL -->
+  <div class="modal-backdrop" id="scrap-dispose-modal">
+    <div class="modal" style="max-width:760px;">
+      <div class="modal-header">
+        <div>
+          <span class="modal-title">Scrap Disposal &amp; Govt. E-Waste Certificate</span>
+          <div style="font-size:12px; color:var(--muted);">Record asset sale, authorized E-Waste recycling &amp; CPCB/SPCB compliance details</div>
+        </div>
+        <button class="btn btn-outline btn-sm" onclick="closeModal('scrap-dispose-modal')">Close</button>
+      </div>
+      <input type="hidden" id="sd-id" />
+      <div class="form-grid">
+        <div class="field" style="grid-column:1 / -1;"><label>Scrapped Asset</label><input id="sd-label" readonly style="background:#F8FAFC;" /></div>
+        <div class="field"><label>Disposal Method *</label>
+          <select id="sd-method">
+            <option value="E-Waste Recycled">E-Waste Recycled</option>
+            <option value="Sold">Sold</option>
+            <option value="Authorized Recycler">Authorized Recycler</option>
+            <option value="Donated">Donated</option>
+            <option value="Destroyed">Destroyed</option>
+          </select>
+        </div>
+        <div class="field"><label>Disposal Status *</label>
+          <select id="sd-status">
+            <option value="Disposed - E-Waste Certified">Disposed - E-Waste Certified</option>
+            <option value="Disposed - Sold">Disposed - Sold</option>
+            <option value="Disposed">Disposed</option>
+            <option value="Approved">Pending Disposal</option>
+          </select>
+        </div>
+        <div class="field"><label>Disposal / Sale Date</label><input type="date" id="sd-date" /></div>
+        <div class="field"><label>Buyer / Authorized Recycler Name</label><input id="sd-buyer" placeholder="e.g. GreenTech E-Waste Recyclers Pvt Ltd" /></div>
+        <div class="field"><label>Sale / Scrap Value (if Sold)</label><input id="sd-value" placeholder="e.g. ₹4,500" /></div>
+        <div class="field"><label>Invoice / Gate Pass / Form-6 Manifest No.</label><input id="sd-invoice" placeholder="e.g. INV-2026-089 / FORM6-112" /></div>
+        <div class="field" style="grid-column:1 / -1;"><label>Government Compliance Norm</label>
+          <select id="sd-norm">
+            <option value="E-Waste (Management) Rules, 2022 (CPCB Form-6)">E-Waste (Management) Rules, 2022 (CPCB Form-6)</option>
+            <option value="CPCB / SPCB Authorized Recycler Norm">CPCB / SPCB Authorized Recycler Norm</option>
+            <option value="MoEF&CC Form-2 & Form-6 Compliance">MoEF&CC Form-2 &amp; Form-6 Compliance</option>
+            <option value="IT Asset Sale / Auction Invoice">IT Asset Sale / Auction Invoice</option>
+          </select>
+        </div>
+        <div class="field"><label>CPCB / SPCB Recycler Authorization No.</label><input id="sd-auth" placeholder="e.g. KSPCB/EW-AUTH/2026/402" /></div>
+        <div class="field"><label>E-Waste Certificate No.</label><input id="sd-cert-no" placeholder="Auto-generated if left blank" /></div>
+        <div class="field"><label>E-Waste Weight (kg)</label><input id="sd-weight" placeholder="e.g. 2.4" /></div>
+        <div class="field"><label>Upload Recycler Certificate / Sale Invoice (PDF/Image)</label><input type="file" id="sd-cert-file" accept=".pdf,.png,.jpg,.jpeg,.webp" style="padding:5px;" /></div>
+        <div class="field" style="grid-column:1 / -1;"><label>Disposal Remarks</label><input id="sd-remarks" placeholder="Data wiped / degaussed, handed over to authorized recycler..." /></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" onclick="closeModal('scrap-dispose-modal')">Cancel</button>
+        <button class="btn btn-primary" onclick="submitScrapDisposal()">Save Disposal &amp; Certificate</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ASSET MOVEMENT MODAL -->
+  <div class="modal-backdrop" id="movement-modal">
+    <div class="modal">
+      <div class="modal-header"><span class="modal-title">Asset & Stock Location Movement / DC Batch</span><button class="btn btn-outline btn-sm" onclick="closeModal('movement-modal')">Close</button></div>
+      <div class="form-grid">
+        <div class="field"><label>Source Type *</label><select id="m-source_type" onchange="toggleMovementSource()"><option value="asset">IT Assets</option><option value="storage">Accessories</option></select></div>
+        <div class="field"><label>Movement Date</label><input type="date" id="m-date" /></div>
+        <div class="field"><label>Movement Type</label><select id="m-mov_type"><option value="Non-Returnable">Non-Returnable</option><option value="Returnable">Returnable</option></select></div>
+        <div class="field"><label>Unit Cost (for DC Email)</label><input type="number" id="m-cost" placeholder="e.g. 5000" min="0" /></div>
+
+        <div class="field" id="m-asset-wrap" style="grid-column:1/-1"><label>Select IT Asset *</label><select id="m-asset_db_id" onchange="syncAssetMovementSource()"></select></div>
+
+        <div class="field hidden" id="m-st-locker-wrap"><label>Storage / Locker ID *</label><select id="m-st-locker" onchange="onMoveLockerChange()"></select></div>
+        <div class="field hidden" id="m-st-cat-wrap"><label>Category in Locker *</label><select id="m-st-cat" onchange="onMoveCategoryChange()"></select></div>
+        <div class="field hidden" id="m-st-item-wrap"><label>Item *</label><select id="m-st-item" onchange="onMoveStorageItemChange()"></select></div>
+        <div class="field hidden" id="m-st-avail-wrap"><label>Available Qty</label><input id="m-st-avail" readonly style="background:#F8FAFC;" /></div>
+        <div class="field hidden" id="m-st-cond-wrap"><label>Condition</label><input id="m-st-cond" readonly style="background:#F8FAFC;" /></div>
+        <div class="field hidden" id="m-st-qty-wrap"><label>Quantity to Move *</label><input type="number" id="m-st-qty" min="1" value="1" /></div>
+
+        <div style="grid-column:1/-1; display:flex; justify-content:flex-end;">
+          <button type="button" class="btn btn-outline btn-sm" onclick="addToDcBatch()">+ Add Selected Item to DC List</button>
+        </div>
+
+        <div id="dc-batch-wrap" class="hidden" style="grid-column:1/-1;">
+          <div class="table-wrap"><table><thead><tr><th>S.No</th><th>Description</th><th>Type</th><th>Serial</th><th>Qty</th><th>Cost</th><th></th></tr></thead><tbody id="dc-batch-tbody"></tbody></table></div>
+        </div>
+
+        <div class="field"><label>From Location</label><input id="m-from_loc" readonly style="background:#F8FAFC;" /></div>
+        <div class="field"><label>To Location *</label><input id="m-to_loc" list="loc-datalist" placeholder="Type destination location..." /><datalist id="loc-datalist"></datalist></div>
+        <div class="field"><label>To Storage ID (Optional)</label><select id="m-to_storage"><option value="">— None —</option></select></div>
+        <div class="field"><label>DC / Gatepass Number</label><input id="m-dc_number" placeholder="e.g. DC-2026-041" /></div>
+        <div class="field" style="grid-column:1/-1"><label>Supporting Document (DC, PDF, Image, or Email .eml/.msg)</label><input type="file" id="m-doc_file" accept=".pdf,.png,.jpg,.jpeg,.webp,.eml,.msg,.txt" /></div>
+        <div class="field" style="grid-column:1/-1"><label>Movement Reason / Notes</label><input id="m-reason" placeholder="Reason for location transfer" /></div>
+      </div>
+      <div class="modal-footer"><button class="btn btn-outline" onclick="closeModal('movement-modal')">Cancel</button><button class="btn btn-primary" onclick="submitMovement()">Submit Movement</button></div>
+    </div>
+  </div>
+
+  <!-- DC EMAIL GENERATOR MODAL -->
+  <div class="modal-backdrop" id="dc-email-modal">
+    <div class="modal">
+      <div class="modal-header"><span class="modal-title">DC Request Email Format</span><button class="btn btn-outline btn-sm" onclick="closeModal('dc-email-modal')">Close</button></div>
+      <div id="dc-email-preview" style="border:1px solid var(--border); border-radius:10px; padding:18px; background:#fff; font-size:13px; line-height:1.6;"></div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" onclick="closeModal('dc-email-modal')">Close</button>
+        <button class="btn btn-primary" onclick="copyDcEmailHtml()">Copy Email (Rich Table for Outlook)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ASSET LIFECYCLE TIMELINE MODAL -->
+  <div class="modal-backdrop" id="timeline-modal">
+    <div class="modal">
+      <div class="modal-header"><span class="modal-title" id="timeline-title">Asset Lifecycle Timeline</span><div style="display:flex; gap:6px;"><button class="btn btn-outline btn-sm" id="timeline-qr-btn">QR Label</button><button class="btn btn-outline btn-sm" onclick="closeModal('timeline-modal')">Close</button></div></div>
+      <div id="timeline-body"></div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="user-profile-modal">
+    <div class="modal modal-sm">
+      <div class="modal-header"><span class="modal-title">Edit User Profile</span><button class="btn btn-outline btn-sm" onclick="closeModal('user-profile-modal')">Close</button></div>
+      <input type="hidden" id="up-id" />
+      <div class="form-grid" style="grid-template-columns:1fr;">
+        <div class="field"><label>Username *</label><input id="up-username" /></div>
+        <div class="field"><label>Login ID</label><input id="up-loginid" /></div>
+        <div class="field"><label>Email ID</label><input type="email" id="up-email" /></div>
+        <div class="field"><label>Full Name *</label><input id="up-fullname" /></div>
+        <div class="field"><label>Assigned Role</label><select id="up-role"></select></div>
+      </div>
+      <div class="modal-footer"><button class="btn btn-outline" onclick="closeModal('user-profile-modal')">Cancel</button><button class="btn btn-primary" onclick="saveUserProfile()">Save Profile</button></div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="investigate-modal">
+    <div class="modal">
+      <div class="modal-header"><span class="modal-title">Handover Investigation (&lt; 50% Checklist)</span><button class="btn btn-outline btn-sm" onclick="closeModal('investigate-modal')">Close</button></div>
+      <div id="investigate-body"></div>
+      <div class="modal-footer"><button class="btn btn-primary" onclick="closeModal('investigate-modal')">Close</button></div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="diff-modal">
+    <div class="modal">
+      <div class="modal-header"><span class="modal-title">Change Comparison</span><button class="btn btn-outline btn-sm" onclick="closeModal('diff-modal')">Close</button></div>
+      <div id="diff-body"></div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="loaner-modal">
+    <div class="modal" style="max-width:540px;">
+      <div class="modal-header"><span class="modal-title">Issue Standby Asset</span><button class="btn btn-outline btn-sm" onclick="closeModal('loaner-modal')">Close</button></div>
+      <div class="form-grid" style="grid-template-columns:1fr 1fr;">
+        <div class="field"><label>Source</label><select id="l-source" onchange="populateLoanerSites()"><option value="asset">IT Assets (In Stock)</option><option value="storage">Accessories (Available Stock)</option></select></div>
+        <div class="field"><label>Site</label><select id="l-site" onchange="populateLoanerLockers()"></select></div>
+        <div class="field"><label>Locker / Storage ID</label><select id="l-locker" onchange="populateLoanerItems()"></select></div>
+        <div class="field"><label id="l-item-label">Available Asset (In Stock)</label><select id="l-asset-id" onchange="onLoanerItemChange()"></select></div>
+        <div class="field hidden" id="l-unit-wrap" style="grid-column:1/-1;"><label>Select Unit / Serial No.</label><select id="l-unit-id"></select></div>
+        <div class="field hidden" id="l-qty-wrap"><label>Quantity</label><input type="number" id="l-qty" min="1" value="1" /></div>
+        <div class="field"><label>Assign Type</label><select id="l-status"></select></div>
+        <div class="field"><label>Assigned To</label><input id="l-assigned_to" list="staff-datalist-assign" placeholder="Employee name..." /></div>
+        <div class="field"><label>Expected Return Date</label><input type="date" id="l-expected_return" /></div>
+        <div class="field" style="grid-column:1/-1;"><label>Purpose</label><input id="l-purpose" placeholder="Reason for standby issue" /></div>
+      </div>
+      <div class="modal-footer"><button class="btn btn-outline" onclick="closeModal('loaner-modal')">Cancel</button><button class="btn btn-primary" onclick="submitLoaner()">Submit</button></div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="pw-modal">
+    <div class="modal modal-sm">
+      <div class="modal-header"><span class="modal-title">Change Password</span><button class="btn btn-outline btn-sm" onclick="closeModal('pw-modal')">Close</button></div>
+      <div class="form-grid" style="grid-template-columns:1fr;">
+        <div class="field"><label>Current Password</label><input type="password" id="pw-current" /></div>
+        <div class="field"><label>New Password</label><input type="password" id="pw-new" /></div>
+      </div>
+      <div class="modal-footer"><button class="btn btn-outline" onclick="closeModal('pw-modal')">Cancel</button><button class="btn btn-primary" onclick="submitChangePassword()">Update</button></div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="bulk-modal">
+    <div class="modal modal-sm">
+      <div class="modal-header"><span class="modal-title">Bulk Asset Import</span><button class="btn btn-outline btn-sm" onclick="closeModal('bulk-modal')">Close</button></div>
+      <a href="/api/assets/template" class="btn btn-outline btn-sm" style="margin-bottom:14px;">Download Excel Template</a>
+      <div class="field"><label>Select File (.xlsx or .csv)</label><input type="file" id="bulk-file" accept=".xlsx,.csv" /></div>
+      <div class="modal-footer"><button class="btn btn-outline" onclick="closeModal('bulk-modal')">Cancel</button><button class="btn btn-primary" onclick="submitBulkImport()">Import</button></div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="asset-modal">
+    <div class="modal" style="max-width:840px;">
+      <div class="modal-header"><span class="modal-title" id="asset-modal-title">Asset Details</span><button class="btn btn-outline btn-sm" onclick="closeModal('asset-modal')">Close</button></div>
+      <input type="hidden" id="a-id" />
+      <div class="form-grid">
+        <div class="field"><label>Asset ID</label><input id="a-asset_id" placeholder="e.g. Asset - 010" /></div>
+        <div class="field"><label>Category</label><select id="a-category"></select></div>
+        <div class="field"><label>Item Description</label><input id="a-item_description" placeholder="e.g. Dell Latitude 7420" /></div>
+        <div class="field"><label>Make / Model</label><input id="a-make_model" placeholder="e.g. Dell Latitude 7420" /></div>
+        <div class="field"><label>Serial Number</label><input id="a-serial_number" placeholder="Serial / Service Tag" /></div>
+        <div class="field"><label>Quantity</label><input type="number" id="a-quantity" value="1" min="1" max="100" oninput="syncAssetUnitRows()" /></div>
+        <div class="field"><label>Condition</label><select id="a-condition"></select></div>
+        <div class="field"><label>Status</label><select id="a-status"></select></div>
+        <div class="field"><label>Site</label><select id="a-site"></select></div>
+        <div class="field"><label>Location</label><select id="a-location"></select></div>
+        <div class="field"><label>Storage ID</label><select id="a-storage_id"></select></div>
+        <div class="field"><label>Assigned To</label><input id="a-assigned_to" /></div>
+        <div class="field"><label>Ticket Reference</label><input id="a-ticket_ref" /></div>
+        <div class="field"><label>Unit Cost (Optional)</label><input type="number" id="a-cost" min="0" placeholder="e.g. 5000" /></div>
+        <div class="field"><label>Purchase Date</label><input type="date" id="a-purchase_date" /></div>
+        <div class="field"><label>Warranty / AMC Expiry</label><input type="date" id="a-warranty_end" /></div>
+        <div class="field"><label>AMC Vendor</label><input id="a-amc_vendor" placeholder="e.g. Dell ProSupport" /></div>
+        <div class="field"><label>Last Verified</label><input type="date" id="a-last_verified" /></div>
+        <div class="field"><label>Verified By</label><input id="a-verified_by" readonly style="background:#F8FAFC; color:var(--muted);" /></div>
+        <div class="field"><label>Expected Return</label><input type="date" id="a-expected_return" /></div>
+        <div class="field" style="grid-column:1/-1"><label>Remarks</label><input id="a-remarks" /></div>
+      </div>
+      <div id="a-units-wrap" class="hidden" style="margin-top:14px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <strong style="font-size:13px;" id="a-units-title">Bulk Asset Entries</strong>
+          <button type="button" class="btn btn-outline btn-sm" onclick="applyDefaultsToAssetUnits()">Apply Default Model & Condition to All</button>
+        </div>
+        <div class="table-wrap" style="max-height:220px; overflow-y:auto;">
+          <table>
+            <thead><tr><th style="width:38px;">#</th><th>Asset ID</th><th>Make / Model</th><th>Serial Number</th><th>Condition</th></tr></thead>
+            <tbody id="a-units-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer"><button class="btn btn-outline" onclick="closeModal('asset-modal')">Cancel</button><button class="btn btn-primary" onclick="saveAsset()">Save</button></div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="storage-modal">
+    <div class="modal" style="max-width:840px;">
+      <div class="modal-header"><span class="modal-title" id="storage-modal-title">Accessory Details</span><button class="btn btn-outline btn-sm" onclick="closeModal('storage-modal')">Close</button></div>
+      <input type="hidden" id="s-id" />
+      <div class="form-grid">
+        <div class="field"><label>Storage ID</label><select id="s-storage_id"></select></div>
+        <div class="field"><label>Site</label><select id="s-site"></select></div>
+        <div class="field"><label>Location</label><select id="s-location"></select></div>
+        <div class="field"><label>Category</label><select id="s-category"></select></div>
+        <div class="field"><label>Item Description</label><select id="s-item_description"></select></div>
+        <div class="field"><label>Total Quantity</label><input type="number" id="s-quantity" value="1" min="0" max="100" oninput="syncStorageUnitRows()" /></div>
+        <div class="field"><label>Issued / Allocated</label><input type="number" id="s-issued_allocated" value="0" min="0" /></div>
+        <div class="field"><label>Minimum Stock</label><input type="number" id="s-minimum_stock" value="1" min="0" /></div>
+        <div class="field"><label>Default Condition</label><select id="s-condition"></select></div>
+        <div class="field"><label>Unit Cost (Optional)</label><input type="number" id="s-cost" min="0" placeholder="e.g. 500" /></div>
+        <div class="field"><label>Last Checked</label><input type="date" id="s-last_checked" /></div>
+        <div class="field"><label>Checked By</label><input id="s-checked_by" readonly style="background:#F8FAFC; color:var(--muted);" /></div>
+        <div class="field" style="grid-column:span 2;"><label>Remarks</label><input id="s-remarks" placeholder="Optional notes" /></div>
+      </div>
+      <div id="s-units-wrap" style="margin-top:14px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <strong style="font-size:13px;" id="s-units-title">Unit Entries (1)</strong>
+          <button type="button" class="btn btn-outline btn-sm" onclick="applyDefaultsToStorageUnits()">Apply Default Condition to All</button>
+        </div>
+        <div class="table-wrap" style="max-height:230px; overflow-y:auto;">
+          <table>
+            <thead><tr><th style="width:42px;">#</th><th>Asset ID</th><th>Make / Model</th><th>Serial Number</th><th>Condition</th><th>Status</th></tr></thead>
+            <tbody id="s-units-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer"><button class="btn btn-outline" onclick="closeModal('storage-modal')">Cancel</button><button class="btn btn-primary" onclick="saveStorage()">Save</button></div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="handover-modal">
+    <div class="modal">
+      <div class="modal-header"><span class="modal-title" id="handover-modal-title">Log Shift Handover</span><button class="btn btn-outline btn-sm" onclick="closeModal('handover-modal')">Close</button></div>
+      <input type="hidden" id="h-id" />
+      <div class="form-grid">
+        <div class="field"><label>Date</label><input type="date" id="h-handover_date" /></div>
+        <div class="field"><label>Outgoing Shift</label><select id="h-outgoing_shift"><option>Morning</option><option>Evening</option><option>Night</option></select></div>
+        <div class="field"><label>Outgoing Person</label><input id="h-outgoing_person" readonly style="background:#F8FAFC; color:var(--muted);" /></div>
+        <div class="field"><label>Incoming Shift</label><select id="h-incoming_shift"><option>Evening</option><option>Night</option><option>Morning</option></select></div>
+        <div class="field"><label>Incoming Person</label><select id="h-incoming_person"></select></div>
+        <div class="field"><label>IT Store Checked</label><select id="h-it_store_checked"><option>Done</option><option>Pending</option></select></div>
+        <div class="field"><label>Pedestals Checked</label><select id="h-pedestals_checked"><option>Done</option><option>Pending</option></select></div>
+        <div class="field"><label>Inventory Updated</label><select id="h-inventory_updated"><option>Done</option><option>Pending</option></select></div>
+        <div class="field"><label>Open Tickets Reviewed</label><select id="h-open_tickets_reviewed"><option>Done</option><option>Pending</option></select></div>
+        <div class="field"><label>Missing Items</label><input id="h-missing_items" /></div>
+        <div class="field"><label>Damaged Items</label><input id="h-damaged_items" /></div>
+        <div class="field"><label>Pending Actions</label><input id="h-pending_actions" /></div>
+        <div class="field" style="grid-column:1/-1"><label>Key Notes</label><input id="h-key_notes" /></div>
+      </div>
+      <div class="modal-footer"><button class="btn btn-outline" onclick="closeModal('handover-modal')">Cancel</button><button class="btn btn-primary" onclick="saveHandover()">Submit</button></div>
+    </div>
+  </div>
+
+  <!-- KPI DRILL-DOWN MODAL -->
+  <div class="modal-backdrop" id="kpi-detail-modal">
+    <div class="modal" style="max-width:980px;">
+      <div class="modal-header">
+        <div>
+          <span class="modal-title" id="kpi-modal-title">Details</span>
+          <div style="font-size:12px; color:var(--muted);" id="kpi-modal-sub"></div>
+        </div>
+        <button class="btn btn-outline btn-sm" onclick="closeModal('kpi-detail-modal')">Close</button>
+      </div>
+      <div class="toolbar" style="margin-bottom:10px;">
+        <input id="kpi-modal-search" placeholder="Filter records..." oninput="renderKpiModalRows()" style="width:280px;" />
+      </div>
+      <div class="table-wrap" style="max-height:58vh; overflow-y:auto;">
+        <table>
+          <thead id="kpi-modal-head"></thead>
+          <tbody id="kpi-modal-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ACCESSORY UNIT / SERIAL BREAKDOWN MODAL -->
+  <div class="modal-backdrop" id="acc-detail-modal">
+    <div class="modal" style="max-width:900px;">
+      <div class="modal-header">
+        <div>
+          <span class="modal-title" id="acc-detail-title">Accessory Stock & Units</span>
+          <div style="font-size:12px; color:var(--muted);" id="acc-detail-sub"></div>
+        </div>
+        <button class="btn btn-outline btn-sm" onclick="closeModal('acc-detail-modal')">Close</button>
+      </div>
+      <div id="acc-detail-meta" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px,1fr)); gap:8px; background:#F8FAFC; border:1px solid var(--border); border-radius:10px; padding:10px 14px; margin-bottom:12px; font-size:12.5px;"></div>
+      <div class="table-wrap" style="max-height:48vh; overflow-y:auto;">
+        <table>
+          <thead><tr><th>#</th><th>Asset ID</th><th>Serial No.</th><th>Make / Model</th><th>Condition</th><th>Status</th><th>Assigned To</th><th style="text-align:right;">Action</th></tr></thead>
+          <tbody id="acc-units-tbody"></tbody>
+        </table>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" onclick="closeModal('acc-detail-modal')">Close</button>
+        <button class="btn btn-outline" onclick="if(activeAccItemId) openAccQr(activeAccItemId)">QR Label</button>
+        <button class="btn btn-outline hidden" id="acc-units-edit-btn" onclick="enableAccUnitsEdit()">Edit</button>
+        <button class="btn btn-primary hidden" id="acc-units-save-btn" onclick="saveAccUnits()">Save Serial / Unit Details</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- STANDBY & MOVEMENT HISTORY MODAL -->
+  <div class="modal-backdrop" id="section-history-modal">
+    <div class="modal" style="max-width:1000px;">
+      <div class="modal-header">
+        <div>
+          <span class="modal-title" id="sh-modal-title">History</span>
+          <div style="font-size:12px; color:var(--muted);" id="sh-modal-sub"></div>
+        </div>
+        <button class="btn btn-outline btn-sm" onclick="closeModal('section-history-modal')">Close</button>
+      </div>
+      <div class="toolbar" style="margin-bottom:10px;">
+        <input id="sh-modal-search" placeholder="Search history..." oninput="renderSectionHistoryRows()" style="width:100%; max-width:340px;" />
+      </div>
+      <div class="table-wrap" style="max-height:58vh; overflow-y:auto;">
+        <table>
+          <thead id="sh-modal-head"></thead>
+          <tbody id="sh-modal-body"></tbody>
+        </table>
+      </div>
+      <div class="modal-footer"><button class="btn btn-outline" onclick="closeModal('section-history-modal')">Close</button></div>
+    </div>
+  </div>
+
+  <!-- MAINTENANCE LOG MODAL -->
+  <div class="modal-backdrop" id="maint-modal">
+    <div class="modal">
+      <div class="modal-header"><span class="modal-title">Log Maintenance / Service</span><button class="btn btn-outline btn-sm" onclick="closeModal('maint-modal')">Close</button></div>
+      <div class="form-grid">
+        <div class="field"><label>IT Asset</label><select id="mt-asset_db_id"></select></div>
+        <div class="field"><label>Service Type</label><select id="mt-service_type"><option>Preventive</option><option>Corrective</option><option>RMA</option><option>Warranty Claim</option></select></div>
+        <div class="field"><label>Vendor / Service Center</label><input id="mt-vendor" placeholder="e.g. Dell Support" /></div>
+        <div class="field"><label>Ticket Reference</label><input id="mt-ticket_ref" placeholder="INC / RMA #" /></div>
+        <div class="field"><label>Sent Date</label><input type="date" id="mt-sent_date" /></div>
+        <div class="field"><label>Cost (Optional)</label><input id="mt-cost" placeholder="e.g. 2500" /></div>
+        <div class="field"><label>Status</label><select id="mt-status"><option>In Service</option><option>Completed</option></select></div>
+        <div class="field" style="grid-column:1/-1;"><label>Notes</label><input id="mt-notes" placeholder="Issue or service summary..." /></div>
+      </div>
+      <div class="modal-footer"><button class="btn btn-outline" onclick="closeModal('maint-modal')">Cancel</button><button class="btn btn-primary" onclick="saveMaintenance()">Save Log</button></div>
+    </div>
+  </div>
+
+  <!-- DIGITAL SIGNATURE MODAL (IT Rep & Employee) -->
+  <div class="modal-backdrop" id="signature-modal">
+    <div class="modal" style="max-width:520px;">
+      <div class="modal-header">
+        <div>
+          <span class="modal-title" id="sig-modal-title">Digital Signature</span>
+          <div style="font-size:12px; color:var(--muted);" id="sig-modal-sub"></div>
+        </div>
+        <button class="btn btn-outline btn-sm" onclick="closeModal('signature-modal')">Close</button>
+      </div>
+      <div id="sig-existing-wrap" class="hidden" style="margin-bottom:10px; padding:8px 12px; background:#F8FAFC; border:1px solid var(--border); border-radius:9px;">
+        <div style="font-size:11.5px; color:var(--muted); margin-bottom:4px;">Current Saved Signature:</div>
+        <img id="sig-existing-img" alt="Saved Signature" style="max-height:54px; border:1px solid #E2E8F0; border-radius:6px; background:#fff; padding:4px;" />
+      </div>
+      <div style="margin-bottom:8px;">
+        <canvas id="sig-pad-canvas" width="460" height="160" style="width:100%; height:160px; border:1.5px dashed #94A3B8; border-radius:10px; background:#fff; touch-action:none; cursor:crosshair;"></canvas>
+      </div>
+      <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
+        <button type="button" class="btn btn-outline btn-sm" onclick="clearSigPad()">Clear Pad</button>
+        <label class="btn btn-outline btn-sm" style="cursor:pointer; margin:0;">Upload Image<input type="file" accept="image/png,image/jpeg" onchange="uploadSigImage(this)" style="display:none;" /></label>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" onclick="closeModal('signature-modal')">Cancel</button>
+        <button class="btn btn-primary" onclick="saveSignatureModal()">Save Signature</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- QR / BARCODE LABELS MODAL -->
+  <div class="modal-backdrop" id="qr-label-modal">
+    <div class="modal" style="max-width:780px;">
+      <div class="modal-header">
+        <span class="modal-title">QR &amp; Barcode Asset Labels</span>
+        <button class="btn btn-outline btn-sm" onclick="closeModal('qr-label-modal')">Close</button>
+      </div>
+      <div id="qr-labels-grid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:12px; max-height:60vh; overflow-y:auto;"></div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" onclick="closeModal('qr-label-modal')">Close</button>
+        <button class="btn btn-primary" onclick="printQrLabels()">Print Labels</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+    <script src="/static/js/core.js"></script>
+    <script src="/static/js/dashboard.js"></script>
+    <script src="/static/js/assets.js"></script>
+    <script src="/static/js/storage.js"></script>
+    <script src="/static/js/qr.js"></script>
+    <script src="/static/js/features.js"></script>
+    <script src="/static/js/operations.js"></script>
+</body>
+</html>
