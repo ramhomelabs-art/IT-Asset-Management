@@ -1,0 +1,259 @@
+// ── Accessories (Storage), Asset ID & Unit Breakdown Modal ─────────────────
+async function loadStorage() { state.storage = await api('/api/storage'); renderStorage(); }
+
+function renderStorage() {
+  const q = document.getElementById('storage-search').value.toLowerCase();
+  const fs = document.getElementById('storage-filter-status').value;
+  const canW = hasPerm('storage', 'write'), canD = hasPerm('storage', 'delete');
+  renderSiteLockerExplorer('storage-explorer', storageNav, state.storage || [], s => s.site || 'Bidadi - Plant', s => s.storage_id, 'selectStorageNav', 'View All Accessories');
+  const showTable = !!(q || fs || storageNav.showAll || (storageNav.site !== null && storageNav.locker !== null));
+  const wrap = document.getElementById('storage-table-wrap');
+  if (wrap) wrap.classList.toggle('hidden', !showTable);
+  if (!showTable) return;
+  const rows = applySort(state.storage.filter(s => {
+    if (!q && !fs && !storageNav.showAll) {
+      if ((s.site || 'Bidadi - Plant') !== storageNav.site) return false;
+      if (storageNav.locker !== '__ALL__' && (s.storage_id || 'No Locker') !== storageNav.locker) return false;
+    }
+    return (!fs || s.stock_status === fs) && (!q || JSON.stringify(s).toLowerCase().includes(q));
+  }), 'storage');
+  document.getElementById('storage-tbody').innerHTML = rows.map(s => {
+    const ownerOk = canEditRow(s.created_by);
+    const isFaulty = ['faulty','damaged','poor'].includes((s.condition || '').toLowerCase());
+    return `
+    <tr>
+      <td><a href="javascript:void(0)" onclick="openAccDetailModal(${s.id})" style="color:var(--brand); font-weight:700; text-decoration:none;">${s.storage_id}</a></td>
+      <td>${s.location || ''}</td><td>${s.category || ''}</td><td>${s.item_description || ''}</td><td>${s.serial_number || ''}</td>
+      <td>${s.quantity}</td><td>${s.issued_allocated}</td><td><strong>${s.available_stock}</strong></td><td>${s.minimum_stock}</td>
+      <td>${statusBadge(s.stock_status)}</td><td>${s.condition || ''}</td><td>${s.created_by || 'admin'}</td>
+      <td><div class="actions-cell">
+        <button class="btn btn-outline btn-sm" onclick="openAccDetailModal(${s.id})">Units</button>
+        ${canW && (s.available_stock > 0 || isFaulty) ? `<button class="btn btn-primary btn-sm" onclick="openAssignModal('storage', ${s.id}, '${s.storage_id} - ${s.item_description || ''}', ${s.available_stock || s.quantity || 1}, ${isFaulty})">Assign</button>` : ''}
+        ${canW && ownerOk ? `<button class="btn btn-outline btn-sm" onclick='openStorageModal(${JSON.stringify(s)})'>Edit</button>` : '<span class="locked-pill">Read-Only</span>'}
+        ${canD && ownerOk ? `<button class="btn btn-danger btn-sm" onclick="deleteStorage(${s.id})">Delete</button>` : ''}
+      </div></td>
+    </tr>`;
+  }).join('');
+}
+
+let activeAccItemId = null;
+let activeAccModalOpts = { readOnly: false, editing: false };
+let activeAccUnitsData = null;
+
+function renderAccUnitsTable() {
+  const d = activeAccUnitsData;
+  if (!d) return;
+  const s = d.item;
+  const canW = hasPerm('storage', 'write') && !activeAccModalOpts.readOnly;
+  const isEditing = canW && activeAccModalOpts.editing;
+  const conds = (state.lists['Condition'] || [{ value: 'New' }, { value: 'Good' }, { value: 'Fair' }, { value: 'Faulty' }]).map(x => x.value);
+  const escVal = v => String(v || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  const escTxt = v => String(v || '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  document.getElementById('acc-units-tbody').innerHTML = (d.units || []).map((u, idx) => `
+    <tr data-unit-id="${u.id}">
+      <td>${idx + 1}</td>
+      <td>${isEditing ? `<input class="unit-aid" value="${escVal(u.asset_id)}" placeholder="Asset ID" style="width:120px;" />` : `<strong class="unit-aid-text">${escTxt(u.asset_id) || '—'}</strong>`}</td>
+      <td>${isEditing ? `<input class="unit-sn" value="${escVal(u.serial_number)}" placeholder="Serial No." style="width:140px;" />` : `<span class="unit-sn-text">${escTxt(u.serial_number) || '—'}</span>`}</td>
+      <td>${isEditing ? `<input class="unit-mm" value="${escVal(u.make_model)}" placeholder="Make / Model" style="width:140px;" />` : `<span class="unit-mm-text">${escTxt(u.make_model) || '—'}</span>`}</td>
+      <td>${isEditing ? `<select class="unit-cond">${conds.map(c => `<option value="${c}" ${c === u.condition ? 'selected' : ''}>${c}</option>`).join('')}</select>` : `<span>${escTxt(u.condition) || '—'}</span>`}</td>
+      <td>${statusBadge(u.status)}</td>
+      <td>${escTxt(u.assigned_to) || '—'}</td>
+      <td style="text-align:right;"><div class="actions-cell">
+        <button class="btn btn-outline btn-sm" onclick="openUnitQr(${s.id}, ${u.id})">QR</button>
+        ${canW && u.status === 'Available' ? `
+        <button class="btn btn-primary btn-sm" onclick="openUnitAssignModal(${s.id}, ${u.id}, this)">Assign</button>
+        <button class="btn btn-outline btn-sm" onclick="openUnitMoveModal(${s.id}, this)">Move</button>
+        <button class="btn btn-danger btn-sm" onclick="openUnitScrapModal(${s.id}, ${u.id}, this)">Scrap</button>
+      ` : ''}</div></td>
+    </tr>`).join('') || '<tr><td colspan="8" style="text-align:center; color:var(--muted);">No units (Quantity is 0)</td></tr>';
+  const hasUnits = (d.units || []).length > 0;
+  document.getElementById('acc-units-edit-btn').classList.toggle('hidden', !canW || !hasUnits || isEditing);
+  document.getElementById('acc-units-save-btn').classList.toggle('hidden', !canW || !hasUnits || !isEditing);
+}
+
+async function openAccDetailModal(itemId, opts = {}) {
+  activeAccItemId = itemId;
+  activeAccModalOpts = { readOnly: !!opts.readOnly, editing: false };
+  const d = await api(`/api/storage/${itemId}/units`);
+  activeAccUnitsData = d;
+  const s = d.item;
+  document.getElementById('acc-detail-title').textContent = `${s.storage_id} - ${s.item_description || s.category}`;
+  document.getElementById('acc-detail-sub').textContent = `Site: ${s.site || s.location || '—'} | Location: ${s.location || '—'}`;
+  document.getElementById('acc-detail-meta').innerHTML = `
+    <div><strong>Category:</strong> ${s.category || '—'}</div>
+    <div><strong>Condition:</strong> ${s.condition || '—'}</div>
+    <div><strong>Total Qty:</strong> ${s.quantity}</div>
+    <div><strong>Issued:</strong> ${s.issued_allocated}</div>
+    <div><strong>Available:</strong> <span style="color:#059669; font-weight:700;">${s.available_stock}</span></div>
+    <div><strong>Minimum:</strong> ${s.minimum_stock}</div>`;
+  renderAccUnitsTable();
+  openModal('acc-detail-modal');
+}
+
+function enableAccUnitsEdit() {
+  activeAccModalOpts.editing = true;
+  renderAccUnitsTable();
+}
+
+async function saveAccUnits() {
+  if (!activeAccItemId) return;
+  const units = Array.from(document.querySelectorAll('#acc-units-tbody tr[data-unit-id]')).map(tr => ({
+    id: Number(tr.getAttribute('data-unit-id')),
+    asset_id: tr.querySelector('.unit-aid').value,
+    serial_number: tr.querySelector('.unit-sn').value,
+    make_model: tr.querySelector('.unit-mm').value,
+    condition: tr.querySelector('.unit-cond').value,
+  }));
+  await api(`/api/storage/${activeAccItemId}/units`, { method: 'PUT', body: JSON.stringify({ units }) });
+  toast('Unit serials & details saved');
+  await loadStorage();
+  await openAccDetailModal(activeAccItemId, { readOnly: activeAccModalOpts.readOnly });
+}
+
+function _readUnitField(tr, cls) {
+  if (!tr) return '';
+  const inp = tr.querySelector('.' + cls);
+  if (inp) return inp.value.trim();
+  const txt = (tr.querySelector('.' + cls + '-text')?.textContent || '').trim();
+  return txt === '—' ? '' : txt;
+}
+
+function _unitRowLabel(itemId, btnEl) {
+  const s = (state.storage || []).find(x => x.id === itemId) || {};
+  const tr = btnEl ? btnEl.closest('tr[data-unit-id]') : null;
+  const sn = _readUnitField(tr, 'unit-sn');
+  const idx = tr ? tr.children[0].textContent.trim() : '';
+  return `${s.storage_id || ''} - ${s.item_description || s.category || ''} (SN: ${sn || ('#' + idx)})`;
+}
+
+function openUnitAssignModal(itemId, unitId, btnEl) {
+  const label = typeof btnEl === 'string' ? btnEl : _unitRowLabel(itemId, btnEl);
+  closeModal('acc-detail-modal');
+  openAssignModal('storage-unit', `${itemId}:${unitId}`, label, 1, false);
+}
+
+function openUnitMoveModal(itemId, btnEl) {
+  const s = (state.storage || []).find(x => x.id === itemId);
+  if (!s) return;
+  const tr = btnEl && btnEl.closest ? btnEl.closest('tr[data-unit-id]') : null;
+  const sn = _readUnitField(tr, 'unit-sn');
+  const mm = _readUnitField(tr, 'unit-mm');
+  closeModal('acc-detail-modal');
+  openMovementModal();
+  dcBatch = [{
+    source_type: 'storage', id: s.id, asset_id: s.asset_id || s.storage_id,
+    item_description: `${mm ? mm + ' ' : ''}${s.item_description || s.category}`,
+    category: s.category, serial_number: sn, quantity: 1,
+    cost: s.cost || '', from_location: s.location || '', storage_id: s.storage_id
+  }];
+  document.getElementById('m-from_loc').value = s.location || '';
+  renderDcBatch();
+  toast('Unit loaded into Asset Movement batch');
+}
+
+function openUnitScrapModal(itemId, unitId, btnEl) {
+  const label = typeof btnEl === 'string' ? btnEl : _unitRowLabel(itemId, btnEl);
+  closeModal('acc-detail-modal');
+  document.getElementById('sc-type').value = 'storage-unit';
+  document.getElementById('sc-id').value = `${itemId}:${unitId}`;
+  document.getElementById('sc-label').value = label;
+  document.getElementById('sc-qty-wrap').classList.add('hidden');
+  document.getElementById('sc-remarks').value = '';
+  openModal('scrap-modal');
+}
+
+let storageModalUnits = [];
+
+function readStorageUnitInputs() {
+  return Array.from(document.querySelectorAll('#s-units-tbody tr')).map(tr => ({
+    asset_id: tr.querySelector('.su-aid').value,
+    make_model: tr.querySelector('.su-mm').value,
+    serial_number: tr.querySelector('.su-sn').value,
+    condition: tr.querySelector('.su-cond').value,
+    status: tr.querySelector('.su-status').value,
+  }));
+}
+
+function syncStorageUnitRows() {
+  const existing = readStorageUnitInputs();
+  if (existing.length) storageModalUnits = existing;
+  const qty = Math.max(0, Math.min(100, Number(document.getElementById('s-quantity').value || 0)));
+  const issued = Math.max(0, Number(document.getElementById('s-issued_allocated').value || 0));
+  const defMm = '';
+  const defAid = (document.getElementById('s-asset_id')?.value || '').trim();
+  const defCond = document.getElementById('s-condition').value || 'New';
+  const conds = (state.lists['Condition'] || [{ value: 'New' }, { value: 'Good' }, { value: 'Fair' }, { value: 'Faulty' }]).map(x => x.value);
+  const wrap = document.getElementById('s-units-wrap');
+  wrap.classList.toggle('hidden', qty === 0);
+  document.getElementById('s-units-title').textContent = `Unit Entries (${qty} item${qty === 1 ? '' : 's'})`;
+  const rows = [];
+  for (let i = 0; i < qty; i++) {
+    const autoAid = defAid ? `${defAid}-${String(i + 1).padStart(2, '0')}` : '';
+    const u = storageModalUnits[i] || { asset_id: autoAid, make_model: defMm, serial_number: '', condition: defCond, status: i < issued ? 'Issued' : 'Available' };
+    rows.push(`
+      <tr>
+        <td>${i + 1}</td>
+        <td><input class="su-aid" value="${u.asset_id || autoAid}" placeholder="Auto" style="width:100%; min-width:110px;" /></td>
+        <td><input class="su-mm" value="${u.make_model || defMm}" placeholder="Make / Model" style="width:100%; min-width:120px;" /></td>
+        <td><input class="su-sn" value="${u.serial_number || ''}" placeholder="Serial No. #${i + 1}" style="width:100%; min-width:130px;" /></td>
+        <td><select class="su-cond">${conds.map(c => `<option value="${c}" ${c === (u.condition || defCond) ? 'selected' : ''}>${c}</option>`).join('')}</select></td>
+        <td><select class="su-status"><option value="Available" ${u.status !== 'Issued' ? 'selected' : ''}>Available</option><option value="Issued" ${u.status === 'Issued' ? 'selected' : ''}>Issued</option></select></td>
+      </tr>`);
+  }
+  document.getElementById('s-units-tbody').innerHTML = rows.join('');
+}
+
+function applyDefaultsToStorageUnits() {
+  const defCond = document.getElementById('s-condition').value || 'New';
+  document.querySelectorAll('#s-units-tbody tr').forEach(tr => {
+    if (defCond) tr.querySelector('.su-cond').value = defCond;
+  });
+}
+
+async function openStorageModal(s = null) {
+  document.getElementById('storage-modal-title').textContent = s ? `Edit ${s.storage_id}` : 'Add Accessory';
+  document.getElementById('s-id').value = s?.id || '';
+  const todayStr = new Date().toISOString().slice(0, 10);
+  ['storage_id','asset_id','site','location','category','item_description','quantity','issued_allocated','minimum_stock','condition','cost','last_checked','checked_by','remarks'].forEach(f => {
+    const el = document.getElementById(`s-${f}`);
+    if (!el) return;
+    if (s) el.value = s[f] ?? '';
+    else if (el.tagName === 'SELECT') el.selectedIndex = 0;
+    else if (f === 'quantity' || f === 'minimum_stock') el.value = 1;
+    else if (f === 'issued_allocated') el.value = 0;
+    else if (f === 'last_checked') el.value = todayStr;
+    else el.value = '';
+  });
+  document.getElementById('s-checked_by').value = state.user?.staff_name || '';
+  storageModalUnits = [];
+  document.getElementById('s-units-tbody').innerHTML = '';
+  if (s?.id) {
+    try {
+      const ud = await api(`/api/storage/${s.id}/units`);
+      storageModalUnits = ud.units || [];
+    } catch (_) {}
+  }
+  syncStorageUnitRows();
+  openModal('storage-modal');
+}
+
+async function saveStorage() {
+  try {
+    const id = document.getElementById('s-id').value;
+    const payload = {};
+    ['storage_id','asset_id','site','location','category','item_description','quantity','issued_allocated','minimum_stock','condition','cost','last_checked','checked_by','remarks'].forEach(f => {
+      const el = document.getElementById(`s-${f}`);
+      if (el) payload[f] = el.value;
+    });
+    payload.units = readStorageUnitInputs();
+    const res = await api(id ? `/api/storage/${id}` : '/api/storage', { method: id ? 'PUT' : 'POST', body: JSON.stringify(payload) });
+    closeModal('storage-modal'); toast(res.pending_approval ? 'Change submitted for Admin approval' : 'Accessory saved');
+    await Promise.all([loadStorage(), loadDashboard(), loadAlerts()]);
+  } catch (e) { alert(e.message); }
+}
+
+async function deleteStorage(id) {
+  if (!confirm('Delete this storage item?')) return;
+  try { const res = await api(`/api/storage/${id}`, { method: 'DELETE' }); toast(res.pending_approval ? 'Deletion submitted for approval' : 'Storage deleted'); await Promise.all([loadStorage(), loadDashboard(), loadAlerts()]); }
+  catch (e) { alert(e.message); }
+}
