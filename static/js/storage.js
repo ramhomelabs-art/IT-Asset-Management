@@ -36,7 +36,7 @@ function renderStorage() {
     return `
     <tr>
       <td><a href="javascript:void(0)" onclick="openAccDetailModal(${s.id})" style="color:var(--brand); font-weight:700; text-decoration:none;">${s.storage_id}</a></td>
-      <td>${s.location || ''}</td><td>${s.category || ''}</td><td>${s.item_description || ''}</td><td>${s.serial_number || ''}</td>
+      <td>${s.location || ''}</td><td>${s.category || ''}</td><td>${s.item_description || ''}</td><td>${s.make || ''}</td><td>${s.model || ''}</td><td>${s.serial_number || ''}</td>
       <td>${s.quantity}</td><td>${s.issued_allocated}</td><td><strong>${s.available_stock}</strong></td><td>${s.minimum_stock}</td>
       <td>${statusBadge(s.stock_status)}</td><td>${s.condition || ''}</td><td>${s.created_by || 'admin'}</td>
       <td><div class="actions-cell">
@@ -67,7 +67,8 @@ function renderAccUnitsTable() {
       <td>${idx + 1}</td>
       <td>${isEditing ? `<input class="unit-aid" value="${escVal(u.asset_id)}" placeholder="Asset ID" style="width:120px;" />` : `<strong class="unit-aid-text">${escTxt(u.asset_id) || '—'}</strong>`}</td>
       <td>${isEditing ? `<input class="unit-sn" value="${escVal(u.serial_number)}" placeholder="Serial No." style="width:140px;" />` : `<span class="unit-sn-text">${escTxt(u.serial_number) || '—'}</span>`}</td>
-      <td>${isEditing ? `<input class="unit-mm" value="${escVal(u.make_model)}" placeholder="Make / Model" style="width:140px;" />` : `<span class="unit-mm-text">${escTxt(u.make_model) || '—'}</span>`}</td>
+      <td>${isEditing ? `<input class="unit-make" value="${escVal(u.make)}" placeholder="Make" style="width:110px;" />` : `<span class="unit-make-text">${escTxt(u.make) || '—'}</span>`}</td>
+      <td>${isEditing ? `<input class="unit-model" value="${escVal(u.model)}" placeholder="Model" style="width:120px;" />` : `<span class="unit-model-text">${escTxt(u.model) || '—'}</span>`}</td>
       <td>${isEditing ? `<select class="unit-cond">${conds.map(c => `<option value="${c}" ${c === u.condition ? 'selected' : ''}>${c}</option>`).join('')}</select>` : `<span>${escTxt(u.condition) || '—'}</span>`}</td>
       <td>${statusBadge(u.status)}</td>
       <td>${escTxt(u.assigned_to) || '—'}</td>
@@ -78,7 +79,7 @@ function renderAccUnitsTable() {
         <button class="btn btn-outline btn-sm" onclick="openUnitMoveModal(${s.id}, this)">Move</button>
         <button class="btn btn-danger btn-sm" onclick="openUnitScrapModal(${s.id}, ${u.id}, this)">Scrap</button>
       ` : ''}</div></td>
-    </tr>`).join('') || '<tr><td colspan="8" style="text-align:center; color:var(--muted);">No units (Quantity is 0)</td></tr>';
+    </tr>`).join('') || '<tr><td colspan="9" style="text-align:center; color:var(--muted);">No units (Quantity is 0)</td></tr>';
   const hasUnits = (d.units || []).length > 0;
   document.getElementById('acc-units-edit-btn').classList.toggle('hidden', !canW || !hasUnits || isEditing);
   document.getElementById('acc-units-save-btn').classList.toggle('hidden', !canW || !hasUnits || !isEditing);
@@ -110,13 +111,19 @@ function enableAccUnitsEdit() {
 
 async function saveAccUnits() {
   if (!activeAccItemId) return;
-  const units = Array.from(document.querySelectorAll('#acc-units-tbody tr[data-unit-id]')).map(tr => ({
-    id: Number(tr.getAttribute('data-unit-id')),
-    asset_id: tr.querySelector('.unit-aid').value,
-    serial_number: tr.querySelector('.unit-sn').value,
-    make_model: tr.querySelector('.unit-mm').value,
-    condition: tr.querySelector('.unit-cond').value,
-  }));
+  const units = Array.from(document.querySelectorAll('#acc-units-tbody tr[data-unit-id]')).map(tr => {
+    const mk = tr.querySelector('.unit-make')?.value.trim() || '';
+    const md = tr.querySelector('.unit-model')?.value.trim() || '';
+    return {
+      id: Number(tr.getAttribute('data-unit-id')),
+      asset_id: tr.querySelector('.unit-aid').value,
+      serial_number: tr.querySelector('.unit-sn').value,
+      make: mk,
+      model: md,
+      make_model: `${mk} ${md}`.trim(),
+      condition: tr.querySelector('.unit-cond').value,
+    };
+  });
   await api(`/api/storage/${activeAccItemId}/units`, { method: 'PUT', body: JSON.stringify({ units }) });
   toast('Unit serials & details saved');
   await loadStorage();
@@ -150,7 +157,9 @@ function openUnitMoveModal(itemId, btnEl) {
   if (!s) return;
   const tr = btnEl && btnEl.closest ? btnEl.closest('tr[data-unit-id]') : null;
   const sn = _readUnitField(tr, 'unit-sn');
-  const mm = _readUnitField(tr, 'unit-mm');
+  const mk = _readUnitField(tr, 'unit-make');
+  const md = _readUnitField(tr, 'unit-model');
+  const mm = `${mk} ${md}`.trim();
   closeModal('acc-detail-modal');
   openMovementModal();
   dcBatch = [{
@@ -178,13 +187,19 @@ function openUnitScrapModal(itemId, unitId, btnEl) {
 let storageModalUnits = [];
 
 function readStorageUnitInputs() {
-  return Array.from(document.querySelectorAll('#s-units-tbody tr')).map(tr => ({
-    asset_id: tr.querySelector('.su-aid').value,
-    make_model: tr.querySelector('.su-mm').value,
-    serial_number: tr.querySelector('.su-sn').value,
-    condition: tr.querySelector('.su-cond').value,
-    status: tr.querySelector('.su-status').value,
-  }));
+  return Array.from(document.querySelectorAll('#s-units-tbody tr')).map(tr => {
+    const mk = tr.querySelector('.su-make')?.value.trim() || '';
+    const md = tr.querySelector('.su-model')?.value.trim() || '';
+    return {
+      asset_id: tr.querySelector('.su-aid').value,
+      make: mk,
+      model: md,
+      make_model: `${mk} ${md}`.trim(),
+      serial_number: tr.querySelector('.su-sn').value,
+      condition: tr.querySelector('.su-cond').value,
+      status: tr.querySelector('.su-status').value,
+    };
+  });
 }
 
 function syncStorageUnitRows() {
@@ -192,7 +207,8 @@ function syncStorageUnitRows() {
   if (existing.length) storageModalUnits = existing;
   const qty = Math.max(0, Math.min(100, Number(document.getElementById('s-quantity').value || 0)));
   const issued = Math.max(0, Number(document.getElementById('s-issued_allocated').value || 0));
-  const defMm = '';
+  const defMake = (document.getElementById('s-make')?.value || '').trim();
+  const defModel = (document.getElementById('s-model')?.value || '').trim();
   const defAid = (document.getElementById('s-asset_id')?.value || '').trim();
   const defCond = document.getElementById('s-condition').value || 'New';
   const conds = (state.lists['Condition'] || [{ value: 'New' }, { value: 'Good' }, { value: 'Fair' }, { value: 'Faulty' }]).map(x => x.value);
@@ -202,13 +218,14 @@ function syncStorageUnitRows() {
   const rows = [];
   for (let i = 0; i < qty; i++) {
     const autoAid = defAid ? `${defAid}-${String(i + 1).padStart(2, '0')}` : '';
-    const u = storageModalUnits[i] || { asset_id: autoAid, make_model: defMm, serial_number: '', condition: defCond, status: i < issued ? 'Issued' : 'Available' };
+    const u = storageModalUnits[i] || { asset_id: autoAid, make: defMake, model: defModel, serial_number: '', condition: defCond, status: i < issued ? 'Issued' : 'Available' };
     rows.push(`
       <tr>
         <td>${i + 1}</td>
         <td><input class="su-aid" value="${u.asset_id || autoAid}" placeholder="Auto" style="width:100%; min-width:110px;" /></td>
-        <td><input class="su-mm" value="${u.make_model || defMm}" placeholder="Make / Model" style="width:100%; min-width:120px;" /></td>
-        <td><input class="su-sn" value="${u.serial_number || ''}" placeholder="Serial No. #${i + 1}" style="width:100%; min-width:130px;" /></td>
+        <td><input class="su-make" value="${u.make || defMake}" placeholder="Make" style="width:100%; min-width:95px;" /></td>
+        <td><input class="su-model" value="${u.model || defModel}" placeholder="Model" style="width:100%; min-width:105px;" /></td>
+        <td><input class="su-sn" value="${u.serial_number || ''}" placeholder="Serial No. #${i + 1}" style="width:100%; min-width:120px;" /></td>
         <td><select class="su-cond">${conds.map(c => `<option value="${c}" ${c === (u.condition || defCond) ? 'selected' : ''}>${c}</option>`).join('')}</select></td>
         <td><select class="su-status"><option value="Available" ${u.status !== 'Issued' ? 'selected' : ''}>Available</option><option value="Issued" ${u.status === 'Issued' ? 'selected' : ''}>Issued</option></select></td>
       </tr>`);
@@ -217,8 +234,12 @@ function syncStorageUnitRows() {
 }
 
 function applyDefaultsToStorageUnits() {
+  const defMake = document.getElementById('s-make')?.value.trim() || '';
+  const defModel = document.getElementById('s-model')?.value.trim() || '';
   const defCond = document.getElementById('s-condition').value || 'New';
   document.querySelectorAll('#s-units-tbody tr').forEach(tr => {
+    if (defMake) tr.querySelector('.su-make').value = defMake;
+    if (defModel) tr.querySelector('.su-model').value = defModel;
     if (defCond) tr.querySelector('.su-cond').value = defCond;
   });
 }
@@ -257,7 +278,7 @@ async function openStorageModal(s = null) {
   const aidEl = document.getElementById('s-asset_id');
   if (aidEl) aidEl.dataset.manual = s ? '1' : '';
   const todayStr = new Date().toISOString().slice(0, 10);
-  ['storage_id','asset_id','site','location','category','item_description','quantity','issued_allocated','minimum_stock','condition','cost','last_checked','checked_by','remarks'].forEach(f => {
+  ['storage_id','asset_id','site','location','category','item_description','make','model','quantity','issued_allocated','minimum_stock','condition','cost','last_checked','checked_by','remarks'].forEach(f => {
     const el = document.getElementById(`s-${f}`);
     if (!el) return;
     if (s) el.value = s[f] ?? '';
@@ -287,10 +308,11 @@ async function saveStorage() {
   try {
     const id = document.getElementById('s-id').value;
     const payload = {};
-    ['storage_id','asset_id','site','location','category','item_description','quantity','issued_allocated','minimum_stock','condition','cost','last_checked','checked_by','remarks'].forEach(f => {
+    ['storage_id','asset_id','site','location','category','item_description','make','model','quantity','issued_allocated','minimum_stock','condition','cost','last_checked','checked_by','remarks'].forEach(f => {
       const el = document.getElementById(`s-${f}`);
       if (el) payload[f] = el.value;
     });
+    payload.make_model = `${payload.make || ''} ${payload.model || ''}`.trim();
     payload.units = readStorageUnitInputs();
     const res = await api(id ? `/api/storage/${id}` : '/api/storage', { method: id ? 'PUT' : 'POST', body: JSON.stringify(payload) });
     closeModal('storage-modal'); toast(res.pending_approval ? 'Change submitted for Admin approval' : 'Accessory saved');

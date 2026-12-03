@@ -306,8 +306,24 @@
       regenerateAssetId();
     }
 
+    function syncAssetDescriptionOptions(preserveVal = null) {
+      const cat = document.getElementById('a-category')?.value || '';
+      const opts = getDescriptionsForAssetCategory(cat);
+      const dl = document.getElementById('a-item_desc_list');
+      if (dl) dl.innerHTML = opts.map(v => `<option value="${String(v).replace(/"/g, '&quot;')}"></option>`).join('');
+      const inp = document.getElementById('a-item_description');
+      if (!inp) return;
+      if (preserveVal !== null && preserveVal !== undefined) {
+        inp.value = preserveVal;
+        inp.dataset.manual = preserveVal ? '1' : '';
+      } else if (inp.dataset.manual !== '1') {
+        inp.value = opts[0] || cat || '';
+      }
+    }
+
     function onAssetCategoryChange() {
       regenerateAssetId();
+      syncAssetDescriptionOptions();
     }
 
     function openAssetModal(a = null) {
@@ -315,6 +331,8 @@
       document.getElementById('a-id').value = a?.id || '';
       const aidEl = document.getElementById('a-asset_id');
       if (aidEl) aidEl.dataset.manual = a ? '1' : '';
+      const descEl = document.getElementById('a-item_description');
+      if (descEl) descEl.dataset.manual = a ? '1' : '';
       const todayStr = new Date().toISOString().slice(0, 10);
       ['asset_id','category','item_description','make','model','serial_number','quantity','condition','status','site','location','storage_id','assigned_to','ticket_ref','cost','purchase_date','warranty_end','amc_vendor','last_verified','verified_by','expected_return','remarks'].forEach(f => {
         const el = document.getElementById(`a-${f}`);
@@ -327,6 +345,7 @@
         else el.value = '';
       });
       onAssetSiteChange(a?.location || null, a?.storage_id || null);
+      syncAssetDescriptionOptions(a ? (a.item_description ?? '') : null);
       if (!a) regenerateAssetId();
       document.getElementById('a-verified_by').value = state.user?.staff_name || '';
       document.getElementById('a-units-tbody').innerHTML = '';

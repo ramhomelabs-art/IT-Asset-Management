@@ -298,6 +298,8 @@
                   <th class="sortable" onclick="sortStorage('location', this)">Location</th>
                   <th class="sortable" onclick="sortStorage('category', this)">Category</th>
                   <th class="sortable" onclick="sortStorage('item_description', this)">Description</th>
+                  <th class="sortable" onclick="sortStorage('make', this)">Make</th>
+                  <th class="sortable" onclick="sortStorage('model', this)">Model</th>
                   <th class="sortable" onclick="sortStorage('serial_number', this)">Serial No.</th>
                   <th class="sortable" onclick="sortStorage('quantity', this)">Total</th>
                   <th class="sortable" onclick="sortStorage('issued_allocated', this)">Issued</th>
@@ -1017,19 +1019,21 @@
   </div>
 
   <div class="modal-backdrop" id="loaner-modal">
-    <div class="modal" style="max-width:540px;">
+    <div class="modal" style="max-width:820px; width:95vw;">
       <div class="modal-header"><span class="modal-title">Issue Standby Asset</span><button class="btn btn-outline btn-sm" onclick="closeModal('loaner-modal')">Close</button></div>
-      <div class="form-grid" style="grid-template-columns:1fr 1fr;">
-        <div class="field"><label>Source</label><select id="l-source" onchange="populateLoanerSites()"><option value="asset">IT Assets (In Stock)</option><option value="storage">Accessories (Available Stock)</option></select></div>
-        <div class="field"><label>Site</label><select id="l-site" onchange="populateLoanerLockers()"></select></div>
-        <div class="field"><label>Locker / Storage ID</label><select id="l-locker" onchange="populateLoanerItems()"></select></div>
-        <div class="field"><label id="l-item-label">Available Asset (In Stock)</label><select id="l-asset-id" onchange="onLoanerItemChange()"></select></div>
-        <div class="field hidden" id="l-unit-wrap" style="grid-column:1/-1;"><label>Select Unit / Serial No.</label><select id="l-unit-id"></select></div>
-        <div class="field hidden" id="l-qty-wrap"><label>Quantity</label><input type="number" id="l-qty" min="1" value="1" /></div>
-        <div class="field"><label>Assign Type</label><select id="l-status"></select></div>
-        <div class="field"><label>Assigned To</label><input id="l-assigned_to" list="staff-datalist-assign" placeholder="Employee name..." /></div>
-        <div class="field"><label>Expected Return Date</label><input type="date" id="l-expected_return" /></div>
-        <div class="field" style="grid-column:1/-1;"><label>Purpose</label><input id="l-purpose" placeholder="Reason for standby issue" /></div>
+      <div class="modal-body-scroll">
+        <div class="form-grid" style="grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:12px;">
+          <div class="field"><label>Source</label><select id="l-source" onchange="populateLoanerSites()"><option value="asset">IT Assets (In Stock)</option><option value="storage">Accessories (Available Stock)</option></select></div>
+          <div class="field"><label>Site</label><select id="l-site" onchange="populateLoanerLockers()"></select></div>
+          <div class="field"><label>Locker / Storage ID</label><select id="l-locker" onchange="populateLoanerItems()"></select></div>
+          <div class="field"><label id="l-item-label">Available Asset (In Stock)</label><select id="l-asset-id" onchange="onLoanerItemChange()"></select></div>
+          <div class="field hidden" id="l-unit-wrap" style="grid-column:1/-1;"><label>Select Unit / Serial No.</label><select id="l-unit-id"></select></div>
+          <div class="field hidden" id="l-qty-wrap"><label>Quantity</label><input type="number" id="l-qty" min="1" value="1" /></div>
+          <div class="field"><label>Assign Type</label><select id="l-status"></select></div>
+          <div class="field"><label>Assigned To</label><input id="l-assigned_to" list="staff-datalist-assign" placeholder="Employee name..." /></div>
+          <div class="field"><label>Expected Return Date</label><input type="date" id="l-expected_return" /></div>
+          <div class="field" style="grid-column:1/-1;"><label>Purpose</label><input id="l-purpose" placeholder="Reason for standby issue" /></div>
+        </div>
       </div>
       <div class="modal-footer"><button class="btn btn-outline" onclick="closeModal('loaner-modal')">Cancel</button><button class="btn btn-primary" onclick="submitLoaner()">Submit</button></div>
     </div>
@@ -1168,7 +1172,7 @@
           </div>
         </div>
         <div class="field"><label>IT Asset Category</label><select id="a-category" onchange="onAssetCategoryChange()"></select></div>
-        <div class="field"><label>Item Description</label><input id="a-item_description" placeholder="e.g. Corporate Laptop" /></div>
+        <div class="field"><label>Item Description</label><input id="a-item_description" list="a-item_desc_list" placeholder="Select or type item description..." oninput="this.dataset.manual='1'" /><datalist id="a-item_desc_list"></datalist></div>
         <div class="field"><label>Make</label><input id="a-make" placeholder="e.g. Dell, HP, Lenovo" oninput="applyDefaultsToAssetUnits()" /></div>
         <div class="field"><label>Model</label><input id="a-model" placeholder="e.g. Latitude 7420" oninput="applyDefaultsToAssetUnits()" /></div>
         <div class="field"><label>Serial Number</label><input id="a-serial_number" placeholder="Serial / Service Tag" /></div>
@@ -1206,41 +1210,45 @@
   </div>
 
   <div class="modal-backdrop" id="storage-modal">
-    <div class="modal" style="max-width:840px;">
+    <div class="modal" style="max-width:960px; width:96vw;">
       <div class="modal-header"><span class="modal-title" id="storage-modal-title">Accessory Details</span><button class="btn btn-outline btn-sm" onclick="closeModal('storage-modal')">Close</button></div>
       <input type="hidden" id="s-id" />
-      <div class="form-grid">
-        <div class="field"><label>Site</label><select id="s-site" onchange="onStorageSiteChange()"></select></div>
-        <div class="field"><label>Locker / Storage ID</label><select id="s-storage_id"></select></div>
-        <div class="field"><label>Location</label><select id="s-location"></select></div>
-        <div class="field"><label>Accessory Category</label><select id="s-category" onchange="onStorageCategoryChange()"></select></div>
-        <div class="field"><label>Item Description</label><select id="s-item_description"></select></div>
-        <div class="field">
-          <label>Accessory Batch / Base ID</label>
-          <div style="display:flex; gap:6px;">
-            <input id="s-asset_id" placeholder="e.g. ACC-BD-KBM-001" style="flex:1;" oninput="this.dataset.manual='1'; syncStorageUnitRows()" />
-            <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('s-asset_id').dataset.manual=''; regenerateStorageId()">Auto</button>
+      <div class="modal-body-scroll">
+        <div class="form-grid">
+          <div class="field"><label>Site</label><select id="s-site" onchange="onStorageSiteChange()"></select></div>
+          <div class="field"><label>Locker / Storage ID</label><select id="s-storage_id"></select></div>
+          <div class="field"><label>Location</label><select id="s-location"></select></div>
+          <div class="field"><label>Accessory Category</label><select id="s-category" onchange="onStorageCategoryChange()"></select></div>
+          <div class="field"><label>Item Description</label><select id="s-item_description"></select></div>
+          <div class="field"><label>Make</label><input id="s-make" placeholder="e.g. Logitech, Dell, Jabra" oninput="applyDefaultsToStorageUnits()" /></div>
+          <div class="field"><label>Model</label><input id="s-model" placeholder="e.g. MX Master 3S, WD19S" oninput="applyDefaultsToStorageUnits()" /></div>
+          <div class="field">
+            <label>Accessory Batch / Base ID</label>
+            <div style="display:flex; gap:6px;">
+              <input id="s-asset_id" placeholder="e.g. ACC-BD-KBM-001" style="flex:1;" oninput="this.dataset.manual='1'; syncStorageUnitRows()" />
+              <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('s-asset_id').dataset.manual=''; regenerateStorageId()">Auto</button>
+            </div>
           </div>
+          <div class="field"><label>Total Quantity</label><input type="number" id="s-quantity" value="1" min="0" max="100" oninput="syncStorageUnitRows()" /></div>
+          <div class="field"><label>Issued / Allocated</label><input type="number" id="s-issued_allocated" value="0" min="0" /></div>
+          <div class="field"><label>Minimum Stock</label><input type="number" id="s-minimum_stock" value="1" min="0" /></div>
+          <div class="field"><label>Default Condition</label><select id="s-condition"></select></div>
+          <div class="field"><label>Unit Cost (Optional)</label><input type="number" id="s-cost" min="0" placeholder="e.g. 500" /></div>
+          <div class="field"><label>Last Checked</label><input type="date" id="s-last_checked" /></div>
+          <div class="field"><label>Checked By</label><input id="s-checked_by" readonly style="background:#F8FAFC; color:var(--muted);" /></div>
+          <div class="field" style="grid-column:1/-1;"><label>Remarks</label><input id="s-remarks" placeholder="Optional notes" /></div>
         </div>
-        <div class="field"><label>Total Quantity</label><input type="number" id="s-quantity" value="1" min="0" max="100" oninput="syncStorageUnitRows()" /></div>
-        <div class="field"><label>Issued / Allocated</label><input type="number" id="s-issued_allocated" value="0" min="0" /></div>
-        <div class="field"><label>Minimum Stock</label><input type="number" id="s-minimum_stock" value="1" min="0" /></div>
-        <div class="field"><label>Default Condition</label><select id="s-condition"></select></div>
-        <div class="field"><label>Unit Cost (Optional)</label><input type="number" id="s-cost" min="0" placeholder="e.g. 500" /></div>
-        <div class="field"><label>Last Checked</label><input type="date" id="s-last_checked" /></div>
-        <div class="field"><label>Checked By</label><input id="s-checked_by" readonly style="background:#F8FAFC; color:var(--muted);" /></div>
-        <div class="field" style="grid-column:span 2;"><label>Remarks</label><input id="s-remarks" placeholder="Optional notes" /></div>
-      </div>
-      <div id="s-units-wrap" style="margin-top:14px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-          <strong style="font-size:13px;" id="s-units-title">Unit Entries (1)</strong>
-          <button type="button" class="btn btn-outline btn-sm" onclick="applyDefaultsToStorageUnits()">Apply Default Condition to All</button>
-        </div>
-        <div class="table-wrap" style="max-height:230px; overflow-y:auto;">
-          <table>
-            <thead><tr><th style="width:42px;">#</th><th>Asset ID</th><th>Make / Model</th><th>Serial Number</th><th>Condition</th><th>Status</th></tr></thead>
-            <tbody id="s-units-tbody"></tbody>
-          </table>
+        <div id="s-units-wrap" style="margin-top:14px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <strong style="font-size:13px;" id="s-units-title">Unit Entries (1)</strong>
+            <button type="button" class="btn btn-outline btn-sm" onclick="applyDefaultsToStorageUnits()">Apply Default Make, Model &amp; Condition to All</button>
+          </div>
+          <div class="table-wrap" style="max-height:230px; overflow-y:auto;">
+            <table>
+              <thead><tr><th style="width:42px;">#</th><th>Asset ID</th><th>Make</th><th>Model</th><th>Serial Number</th><th>Condition</th><th>Status</th></tr></thead>
+              <tbody id="s-units-tbody"></tbody>
+            </table>
+          </div>
         </div>
       </div>
       <div class="modal-footer"><button class="btn btn-outline" onclick="closeModal('storage-modal')">Cancel</button><button class="btn btn-primary" onclick="saveStorage()">Save</button></div>
@@ -1305,7 +1313,7 @@
       <div id="acc-detail-meta" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px,1fr)); gap:8px; background:#F8FAFC; border:1px solid var(--border); border-radius:10px; padding:10px 14px; margin-bottom:12px; font-size:12.5px;"></div>
       <div class="table-wrap" style="max-height:48vh; overflow-y:auto;">
         <table>
-          <thead><tr><th>#</th><th>Asset ID</th><th>Serial No.</th><th>Make / Model</th><th>Condition</th><th>Status</th><th>Assigned To</th><th style="text-align:right;">Action</th></tr></thead>
+          <thead><tr><th>#</th><th>Asset ID</th><th>Serial No.</th><th>Make</th><th>Model</th><th>Condition</th><th>Status</th><th>Assigned To</th><th style="text-align:right;">Action</th></tr></thead>
           <tbody id="acc-units-tbody"></tbody>
         </table>
       </div>
@@ -1452,32 +1460,34 @@
 
   <!-- NEW ENTERPRISE ALLOCATION MODAL -->
   <div class="modal-backdrop" id="new-allocation-modal">
-    <div class="modal" style="max-width:700px;">
+    <div class="modal" style="max-width:920px; width:96vw;">
       <div class="modal-header">
         <div><span class="modal-title">New Enterprise Asset Allocation</span><div style="font-size:12px;color:var(--muted);">Creates an auditable allocation transaction &amp; handover checklist</div></div>
         <button class="btn btn-outline btn-sm" onclick="closeModal('new-allocation-modal')">Close</button>
       </div>
-      <div class="form-grid" style="grid-template-columns:1fr 1fr; gap:12px;">
-        <div class="field"><label>Available IT Asset *</label><select id="new-alloc-asset"></select></div>
-        <div class="field"><label>Assign to Employee *</label><select id="new-alloc-employee"></select></div>
-        <div class="field"><label>Allocation Type</label><select id="new-alloc-type"><option value="Permanent">Permanent</option><option value="Temporary">Temporary</option><option value="Standby">Standby</option><option value="Replacement">Replacement</option></select></div>
-        <div class="field"><label>Handover Condition *</label><select id="new-alloc-cond"><option value="NEW">NEW</option><option value="GOOD" selected>GOOD</option><option value="USED">USED</option><option value="DAMAGED">DAMAGED</option></select></div>
-        <div class="field"><label>Allocation Date</label><input type="date" id="new-alloc-date" /></div>
-        <div class="field"><label>Expected Return Date (Optional)</label><input type="date" id="new-alloc-return" /></div>
+      <div class="modal-body-scroll">
+        <div class="form-grid" style="grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:12px;">
+          <div class="field"><label>Available IT Asset *</label><select id="new-alloc-asset"></select></div>
+          <div class="field"><label>Assign to Employee *</label><select id="new-alloc-employee"></select></div>
+          <div class="field"><label>Allocation Type</label><select id="new-alloc-type"><option value="Permanent">Permanent</option><option value="Temporary">Temporary</option><option value="Standby">Standby</option><option value="Replacement">Replacement</option></select></div>
+          <div class="field"><label>Handover Condition *</label><select id="new-alloc-cond"><option value="NEW">NEW</option><option value="GOOD" selected>GOOD</option><option value="USED">USED</option><option value="DAMAGED">DAMAGED</option></select></div>
+          <div class="field"><label>Allocation Date</label><input type="date" id="new-alloc-date" /></div>
+          <div class="field"><label>Expected Return Date (Optional)</label><input type="date" id="new-alloc-return" /></div>
+        </div>
+        <div style="margin-top:14px;">
+          <label style="font-size:12px;font-weight:700;display:block;margin-bottom:6px;">Physical Handover Checklist:</label>
+          <div id="new-alloc-checklist" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+        </div>
+        <div class="form-grid" style="grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:12px; margin-top:12px;">
+          <div class="field"><label>Condition / Inspection Notes</label><input id="new-alloc-cond-notes" placeholder="e.g. No scratches, battery normal" /></div>
+          <div class="field"><label>Allocation Remarks</label><input id="new-alloc-remarks" placeholder="Ticket / Business justification" /></div>
+        </div>
+        <label style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:12.5px;cursor:pointer;">
+          <input type="checkbox" id="new-alloc-mgr-req" />
+          <span>Require Manager / Approver sign-off before IT Engineering Review</span>
+        </label>
       </div>
-      <div style="margin-top:12px;">
-        <label style="font-size:12px;font-weight:700;display:block;margin-bottom:6px;">Physical Handover Checklist:</label>
-        <div id="new-alloc-checklist" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
-      </div>
-      <div class="form-grid" style="grid-template-columns:1fr 1fr; gap:12px; margin-top:12px;">
-        <div class="field"><label>Condition / Inspection Notes</label><input id="new-alloc-cond-notes" placeholder="e.g. No scratches, battery normal" /></div>
-        <div class="field"><label>Allocation Remarks</label><input id="new-alloc-remarks" placeholder="Ticket / Business justification" /></div>
-      </div>
-      <label style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:12.5px;cursor:pointer;">
-        <input type="checkbox" id="new-alloc-mgr-req" />
-        <span>Require Manager / Approver sign-off before IT Engineering Review</span>
-      </label>
-      <div class="modal-footer">
+      <div class="modal-footer" style="flex-wrap:wrap;">
         <button class="btn btn-outline" onclick="closeModal('new-allocation-modal')">Cancel</button>
         <button class="btn btn-outline" onclick="submitNewAllocation(false)">Save Draft (ALLOCATED)</button>
         <button class="btn btn-primary" onclick="submitNewAllocation(true)">Initiate &amp; Submit for Approval</button>

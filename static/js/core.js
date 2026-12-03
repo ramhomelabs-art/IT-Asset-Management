@@ -757,6 +757,28 @@ const ACC_CATEGORY_DESCRIPTIONS = {
   'Webcam': ['1080p USB Webcam'],
 };
 
+const ASSET_CATEGORY_DESCRIPTIONS = {
+  'Laptop': ['Corporate Laptop', 'Engineering Laptop', 'Executive Ultrabook', 'Standby Laptop'],
+  'Desktop': ['Corporate Desktop', 'Engineering Workstation', 'All-in-One Desktop'],
+  'Monitor': ['24-inch FHD Monitor', '27-inch QHD Monitor', '32-inch 4K Monitor', 'Ultrawide Monitor'],
+  'Server': ['Rack Server', 'Tower Server', 'Virtualization Host'],
+  'Network Switch': ['24-Port Managed Switch', '48-Port PoE Switch', 'Core Distribution Switch'],
+  'Router / Firewall': ['Next-Gen Firewall', 'Branch VPN Router', 'SD-WAN Gateway'],
+  'Printer / Scanner': ['Network Laser Printer', 'Multifunction Printer/Scanner', 'Barcode Label Printer'],
+  'UPS': ['Online Rack UPS', 'Desktop Line-Interactive UPS'],
+  'Docking Station': ['USB-C Docking Station', 'Thunderbolt Dual-4K Dock'],
+  'Thin Client': ['VDI Thin Client Terminal'],
+  'Tablet / Mobile': ['Corporate Smartphone', 'Enterprise Tablet', 'iPad Pro'],
+  'Other IT Asset': ['Conference AV System', 'Biometric Terminal', 'Standard IT Equipment'],
+};
+
+function getDescriptionsForAssetCategory(cat) {
+  const fromAssets = (state.assets || []).filter(a => !cat || a.category === cat).map(a => a.item_description).filter(Boolean);
+  const mapped = cat ? (ASSET_CATEGORY_DESCRIPTIONS[cat] || []) : Object.values(ASSET_CATEGORY_DESCRIPTIONS).flat();
+  const fromLists = (state.lists['Item Description'] || []).map(x => x.value).filter(Boolean);
+  return Array.from(new Set([...mapped, ...fromAssets, ...fromLists]));
+}
+
 function getDescriptionsForAccessoryCategory(cat) {
   const fromStorage = (state.storage || []).filter(s => !cat || s.category === cat).map(s => s.item_description).filter(Boolean);
   const mapped = cat ? (ACC_CATEGORY_DESCRIPTIONS[cat] || []) : [];

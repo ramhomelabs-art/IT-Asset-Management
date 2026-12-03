@@ -324,7 +324,12 @@ def init_db():
     _ensure_col(cur, "storage_items", "serial_number", "TEXT DEFAULT ''")
     _ensure_col(cur, "storage_items", "site", "TEXT DEFAULT ''")
     _ensure_col(cur, "storage_items", "make_model", "TEXT DEFAULT ''")
+    _ensure_col(cur, "storage_items", "make", "TEXT DEFAULT ''")
+    _ensure_col(cur, "storage_items", "model", "TEXT DEFAULT ''")
     _ensure_col(cur, "storage_items", "audit_pending", "INTEGER DEFAULT 0")
+    for srow in cur.execute("SELECT id, make_model FROM storage_items WHERE COALESCE(TRIM(make), '') = '' AND COALESCE(TRIM(model), '') = '' AND COALESCE(TRIM(make_model), '') != ''").fetchall():
+        parts = srow["make_model"].strip().split(None, 1)
+        cur.execute("UPDATE storage_items SET make = ?, model = ? WHERE id = ?", (parts[0], parts[1] if len(parts) > 1 else "", srow["id"]))
     for srow in cur.execute("SELECT id FROM storage_items WHERE COALESCE(TRIM(asset_id), '') = ''").fetchall():
         cur.execute("UPDATE storage_items SET asset_id = ? WHERE id = ?", (f"ACC-{srow['id']:03d}", srow["id"]))
     cur.execute(
@@ -335,6 +340,8 @@ def init_db():
             asset_id TEXT DEFAULT '',
             serial_number TEXT DEFAULT '',
             make_model TEXT DEFAULT '',
+            make TEXT DEFAULT '',
+            model TEXT DEFAULT '',
             condition TEXT DEFAULT 'New',
             status TEXT DEFAULT 'Available',
             assigned_to TEXT DEFAULT '',
@@ -343,6 +350,11 @@ def init_db():
         """
     )
     _ensure_col(cur, "storage_units", "asset_id", "TEXT DEFAULT ''")
+    _ensure_col(cur, "storage_units", "make", "TEXT DEFAULT ''")
+    _ensure_col(cur, "storage_units", "model", "TEXT DEFAULT ''")
+    for urow in cur.execute("SELECT id, make_model FROM storage_units WHERE COALESCE(TRIM(make), '') = '' AND COALESCE(TRIM(model), '') = '' AND COALESCE(TRIM(make_model), '') != ''").fetchall():
+        parts = urow["make_model"].strip().split(None, 1)
+        cur.execute("UPDATE storage_units SET make = ?, model = ? WHERE id = ?", (parts[0], parts[1] if len(parts) > 1 else "", urow["id"]))
     for srow in cur.execute("SELECT id, asset_id FROM storage_items").fetchall():
         parent_aid = (srow["asset_id"] or f"ACC-{srow['id']:03d}").strip()
         urows = cur.execute("SELECT id, asset_id FROM storage_units WHERE storage_item_id = ? ORDER BY id", (srow["id"],)).fetchall()
@@ -3891,6 +3903,16 @@ def bulk_import_assets():
 # ── Storage CRUD + Ownership + Approval Integration ──────────────────────────
 def _row_to_storage(r, interval_days=None):
     d = dict(r)
+    mk = (d.get("make") or "").strip()
+    md = (d.get("model") or "").strip()
+    mm = (d.get("make_model") or "").strip()
+    if not mk and not md and mm:
+        parts = mm.split(None, 1)
+        mk, md = parts[0], (parts[1] if len(parts) > 1 else "")
+    d["make"] = mk
+    d["model"] = md
+    if not mm and (mk or md):
+        d["make_model"] = f"{mk} {md}".strip()
     avail = max(0, (d.get("quantity") or 0) - (d.get("issued_allocated") or 0))
     d["available_stock"] = avail
     d["stock_status"] = "LOW" if avail < (d.get("minimum_stock") or 0) else "OK"
@@ -3906,7 +3928,7 @@ def _row_to_storage(r, interval_days=None):
     return d
 
 
-def _sync_storage_units(db, storage_item_id, units, default_mm="", default_cond="New", issued_cnt=0):
+def _sync_storage_units(db, storage_item_id, units, default_mm="", default_cond="New", issued_cnt=0, default_make="", default_model=""):
     if units is None:
         return
     now_iso = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -3917,15 +3939,20 @@ def _sync_storage_units(db, storage_item_id, units, default_mm="", default_cond=
     for idx, u in enumerate(units):
         u_aid = (u.get("asset_id") or f"{parent_aid}-{idx+1:02d}").strip()
         sn = (u.get("serial_number") or "").strip()
-        mm = (u.get("make_model") or default_mm or "").strip()
+        umk = (u.get("make") if "make" in u else default_make or "").strip()
+        umd = (u.get("model") if "model" in u else default_model or "").strip()
+        mm = (u.get("make_model") or f"{umk} {umd}".strip() or default_mm or "").strip()
+        if not umk and not umd and mm:
+            pts = mm.split(None, 1)
+            umk, umd = pts[0], (pts[1] if len(pts) > 1 else "")
         cond = (u.get("condition") or default_cond or "New").strip()
         st = (u.get("status") or ("Issued" if idx < issued_cnt else "Available")).strip()
         ass = (u.get("assigned_to") or "").strip()
         if sn:
             serials.append(sn)
         db.execute(
-            "INSERT INTO storage_units (storage_item_id, asset_id, serial_number, make_model, condition, status, assigned_to, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (storage_item_id, u_aid, sn, mm, cond, st, ass, now_iso),
+            "INSERT INTO storage_units (storage_item_id, asset_id, serial_number, make, model, make_model, condition, status, assigned_to, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (storage_item_id, u_aid, sn, umk, umd, mm, cond, st, ass, now_iso),
         )
     if serials:
         db.execute("UPDATE storage_items SET serial_number = ? WHERE id = ?", (", ".join(serials), storage_item_id))
@@ -3943,9 +3970,12 @@ def _apply_create_storage(db, data, owner):
     if not acc_asset_id:
         next_num = (db.execute("SELECT COALESCE(MAX(id), 0) FROM storage_items").fetchone()[0] or 0) + 1
         acc_asset_id = f"ACC-{next_num:03d}"
-    fields = ["storage_id", "site", "location", "asset_id", "make_model", "serial_number", "category", "item_description", "quantity", "issued_allocated", "minimum_stock", "condition", "cost", "last_checked", "checked_by", "remarks"]
+    mk = (data.get("make") or "").strip()
+    md = (data.get("model") or "").strip()
+    mm = (data.get("make_model") or f"{mk} {md}".strip()).strip()
+    fields = ["storage_id", "site", "location", "asset_id", "make", "model", "make_model", "serial_number", "category", "item_description", "quantity", "issued_allocated", "minimum_stock", "condition", "cost", "last_checked", "checked_by", "remarks"]
     vals = [
-        data.get("storage_id", ""), data.get("site") or "Bidadi - Plant", data.get("location", ""), acc_asset_id, data.get("make_model", ""), serial_str,
+        data.get("storage_id", ""), data.get("site") or "Bidadi - Plant", data.get("location", ""), acc_asset_id, mk, md, mm, serial_str,
         data.get("category", ""), data.get("item_description", ""),
         _fmt_int(data.get("quantity"), 0), _fmt_int(data.get("issued_allocated"), 0), _fmt_int(data.get("minimum_stock"), 1),
         data.get("condition", "New"), data.get("cost", ""), data.get("last_checked", ""), data.get("checked_by", ""), data.get("remarks", ""),
@@ -3953,7 +3983,7 @@ def _apply_create_storage(db, data, owner):
     cur = db.execute(f"INSERT INTO storage_items ({', '.join(fields)}, created_by, updated_at) VALUES ({', '.join(['?']*len(fields))}, ?, ?)", vals + [owner, now_iso])
     new_id = cur.lastrowid
     if isinstance(units, list):
-        _sync_storage_units(db, new_id, units, data.get("make_model", ""), data.get("condition", "New"), _fmt_int(data.get("issued_allocated"), 0))
+        _sync_storage_units(db, new_id, units, mm, data.get("condition", "New"), _fmt_int(data.get("issued_allocated"), 0), mk, md)
     return new_id
 
 
@@ -3965,16 +3995,19 @@ def _apply_update_storage(db, item_id, data):
     if isinstance(units, list):
         serials = [(u.get("serial_number") or "").strip() for u in units if (u.get("serial_number") or "").strip()]
         serial_str = ", ".join(serials) if serials else serial_str
-    fields = ["storage_id", "site", "location", "asset_id", "make_model", "serial_number", "category", "item_description", "quantity", "issued_allocated", "minimum_stock", "condition", "cost", "last_checked", "checked_by", "remarks"]
+    mk = (data.get("make") if "make" in data else old_d.get("make", "")).strip()
+    md = (data.get("model") if "model" in data else old_d.get("model", "")).strip()
+    mm = (data.get("make_model") or f"{mk} {md}".strip() or old_d.get("make_model", "")).strip()
+    fields = ["storage_id", "site", "location", "asset_id", "make", "model", "make_model", "serial_number", "category", "item_description", "quantity", "issued_allocated", "minimum_stock", "condition", "cost", "last_checked", "checked_by", "remarks"]
     vals = [
-        data.get("storage_id", old_d["storage_id"]), data.get("site", old_d.get("site", "")), data.get("location", old_d["location"]), data.get("asset_id", old_d["asset_id"]), data.get("make_model", old_d.get("make_model", "")), serial_str,
+        data.get("storage_id", old_d["storage_id"]), data.get("site", old_d.get("site", "")), data.get("location", old_d["location"]), data.get("asset_id", old_d["asset_id"]), mk, md, mm, serial_str,
         data.get("category", old_d["category"]), data.get("item_description", old_d["item_description"]),
         _fmt_int(data.get("quantity"), old_d["quantity"]), _fmt_int(data.get("issued_allocated"), old_d["issued_allocated"]), _fmt_int(data.get("minimum_stock"), old_d["minimum_stock"]),
         data.get("condition", old_d["condition"]), data.get("cost", old_d.get("cost", "")), data.get("last_checked", old_d["last_checked"]), data.get("checked_by", old_d["checked_by"]), data.get("remarks", old_d["remarks"]),
     ]
     db.execute(f"UPDATE storage_items SET {', '.join(f'{f} = ?' for f in fields)}, audit_pending = 1, updated_at = ? WHERE id = ?", vals + [now_iso, item_id])
     if isinstance(units, list):
-        _sync_storage_units(db, item_id, units, data.get("make_model", old_d.get("make_model", "")), data.get("condition", old_d["condition"]), _fmt_int(data.get("issued_allocated"), old_d["issued_allocated"]))
+        _sync_storage_units(db, item_id, units, mm, data.get("condition", old_d["condition"]), _fmt_int(data.get("issued_allocated"), old_d["issued_allocated"]), mk, md)
 
 
 @app.route("/api/storage/<int:item_id>/units", methods=["GET"])
@@ -4004,12 +4037,12 @@ def get_storage_units(item_id):
             sn = base_serials[idx] if idx < len(base_serials) else ""
             u_status = "Issued" if idx < issued_cnt else "Available"
             cur = db.execute(
-                "INSERT INTO storage_units (storage_item_id, asset_id, serial_number, make_model, condition, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (item_id, u_aid, sn, s.get("make_model") or "", s.get("condition") or "New", u_status, now_iso),
+                "INSERT INTO storage_units (storage_item_id, asset_id, serial_number, make, model, make_model, condition, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (item_id, u_aid, sn, s.get("make") or "", s.get("model") or "", s.get("make_model") or "", s.get("condition") or "New", u_status, now_iso),
             )
             units.append({
                 "id": cur.lastrowid, "storage_item_id": item_id, "asset_id": u_aid, "serial_number": sn,
-                "make_model": s.get("make_model") or "", "condition": s.get("condition") or "New",
+                "make": s.get("make") or "", "model": s.get("model") or "", "make_model": s.get("make_model") or "", "condition": s.get("condition") or "New",
                 "status": u_status, "assigned_to": "", "created_at": now_iso,
             })
             changed = True
@@ -4025,15 +4058,18 @@ def save_storage_units(item_id):
     db = get_db()
     for u in (data.get("units") or []):
         if u.get("id"):
+            umk = (u.get("make") or "").strip()
+            umd = (u.get("model") or "").strip()
+            umm = (u.get("make_model") or f"{umk} {umd}".strip()).strip()
             if "asset_id" in u:
                 db.execute(
-                    "UPDATE storage_units SET asset_id = ?, serial_number = ?, make_model = ?, condition = ? WHERE id = ? AND storage_item_id = ?",
-                    ((u.get("asset_id") or "").strip(), (u.get("serial_number") or "").strip(), (u.get("make_model") or "").strip(), (u.get("condition") or "New").strip(), int(u["id"]), item_id),
+                    "UPDATE storage_units SET asset_id = ?, serial_number = ?, make = ?, model = ?, make_model = ?, condition = ? WHERE id = ? AND storage_item_id = ?",
+                    ((u.get("asset_id") or "").strip(), (u.get("serial_number") or "").strip(), umk, umd, umm, (u.get("condition") or "New").strip(), int(u["id"]), item_id),
                 )
             else:
                 db.execute(
-                    "UPDATE storage_units SET serial_number = ?, make_model = ?, condition = ? WHERE id = ? AND storage_item_id = ?",
-                    ((u.get("serial_number") or "").strip(), (u.get("make_model") or "").strip(), (u.get("condition") or "New").strip(), int(u["id"]), item_id),
+                    "UPDATE storage_units SET serial_number = ?, make = ?, model = ?, make_model = ?, condition = ? WHERE id = ? AND storage_item_id = ?",
+                    ((u.get("serial_number") or "").strip(), umk, umd, umm, (u.get("condition") or "New").strip(), int(u["id"]), item_id),
                 )
     all_units = db.execute("SELECT serial_number FROM storage_units WHERE storage_item_id = ? ORDER BY id", (item_id,)).fetchall()
     serials = ", ".join((r["serial_number"] or "").strip() for r in all_units if (r["serial_number"] or "").strip())
