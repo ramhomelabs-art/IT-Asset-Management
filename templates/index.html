@@ -25,7 +25,7 @@
           <span style="font-size:12.5px; color:var(--muted);">IT Asset Management</span>
         </div>
       </div>
-      <div class="form-grid" style="grid-template-columns:1fr; gap:14px;">
+      <div class="form-grid" id="login-local-fields" style="grid-template-columns:1fr; gap:14px;">
         <div class="field">
           <label for="login-username">Login ID, Email, or Full Name</label>
           <input id="login-username" placeholder="Enter Login ID, Email, or Name" oninput="clearLoginError()" onkeydown="if(event.key==='Enter') submitLogin(event)" />
@@ -45,6 +45,9 @@
           <span class="btn-label">Sign In</span>
         </button>
       </div>
+      <a id="login-sso-btn" href="/api/v1/auth/sso/login" class="btn btn-outline hidden" style="width:100%; justify-content:center; margin-top:10px; text-decoration:none;">
+        Sign in with Corporate SSO (Microsoft Entra ID)
+      </a>
     </div>
   </div>
 
@@ -92,9 +95,15 @@
       </div>
 
       <div id="admin-nav-label" class="nav-section-label">Governance</div>
+      <div class="nav-item" id="nav-allocations" onclick="switchTab('allocations', this)">
+        <span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg><span class="nav-text">E-Allocations</span></span>
+      </div>
       <div class="nav-item" id="nav-approvals" onclick="switchTab('approvals', this)">
         <span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><span class="nav-text">Approvals</span></span>
         <span class="nav-badge hidden" id="nav-approval-count">0</span>
+      </div>
+      <div class="nav-item" id="nav-audit-portal" onclick="switchTab('audit-portal', this)">
+        <span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M9 15l2 2 4-4"/></svg><span class="nav-text">Audit &amp; Verify</span></span>
       </div>
       <div class="nav-item" id="nav-history" onclick="switchTab('history', this)">
         <span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span class="nav-text">Logs</span></span>
@@ -762,6 +771,112 @@
             </div>
           </div>
         </section>
+
+        <!-- ENTERPRISE ALLOCATION WORKFLOW & SIGN-OFF -->
+        <section id="tab-allocations" class="hidden">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">Enterprise Asset Allocation &amp; Electronic Sign-Off</div>
+                <div class="card-sub">State-machine controlled assignments: Asset Admin → IT Engineering Sign-Off → Employee Acknowledgement → Final SHA-256 PDF</div>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button class="btn btn-primary" id="btn-new-allocation" onclick="openNewAllocationModal()">+ New Allocation</button>
+                <button class="btn btn-outline" onclick="loadAllocationsTab()">Refresh</button>
+              </div>
+            </div>
+            <div class="toolbar">
+              <input id="alloc-search" placeholder="Search AAF ID, Asset ID, Serial, Employee..." oninput="loadAllocationsTab()" style="min-width:250px;" />
+              <select id="alloc-filter-status" onchange="loadAllocationsTab()">
+                <option value="">All Workflow States</option>
+                <option value="ALLOCATED">ALLOCATED</option>
+                <option value="PENDING_MANAGER_APPROVAL">PENDING_MANAGER_APPROVAL</option>
+                <option value="PENDING_IT_APPROVAL">PENDING_IT_APPROVAL</option>
+                <option value="CORRECTION_REQUIRED">CORRECTION_REQUIRED</option>
+                <option value="IT_REJECTED">IT_REJECTED</option>
+                <option value="PENDING_EMPLOYEE_ACKNOWLEDGEMENT">PENDING_EMPLOYEE_ACKNOWLEDGEMENT</option>
+                <option value="EMPLOYEE_REJECTED">EMPLOYEE_REJECTED</option>
+                <option value="FINALIZED">FINALIZED</option>
+                <option value="REASSIGNED">REASSIGNED</option>
+                <option value="REVOKED">REVOKED</option>
+              </select>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Allocation / Ver</th><th>Asset / Serial</th><th>Assigned Employee</th><th>State</th><th>Approval / Ack IDs</th><th>Date</th><th>Actions</th></tr></thead>
+                <tbody id="alloc-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ENTERPRISE AUDIT DASHBOARD, SHA-256 VERIFIER & REPORTS -->
+        <section id="tab-audit-portal" class="hidden">
+          <div class="aud-kpi-grid" id="aud-portal-kpis"></div>
+          <div class="ent-two-col" style="margin-bottom:14px;">
+            <div class="card">
+              <div class="card-header">
+                <div><div class="card-title">Document SHA-256 Integrity Verification</div><div class="card-sub">Verify any exported PDF against the immutable ledger digest</div></div>
+              </div>
+              <div class="form-grid" style="grid-template-columns:1fr 1fr; gap:10px;">
+                <div class="field"><label>Document ID</label><input id="aud-verify-doc-id" placeholder="AAF-2026-000001" /></div>
+                <div class="field"><label>Select PDF File</label><input type="file" id="aud-verify-file" accept="application/pdf" /></div>
+              </div>
+              <div style="margin-top:10px; display:flex; gap:8px; align-items:center;">
+                <button class="btn btn-primary btn-sm" onclick="verifyUploadedPdfSha256()">Verify PDF Integrity</button>
+              </div>
+              <div id="aud-verify-result" class="hidden" style="margin-top:10px;"></div>
+            </div>
+            <div class="card">
+              <div class="card-header">
+                <div><div class="card-title">Tamper-Evident Audit Chain &amp; Reports</div><div class="card-sub">Append-only audit trail verification &amp; compliance exports</div></div>
+                <span class="badge b-green" id="aud-chain-badge">Checking...</span>
+              </div>
+              <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;">
+                <button class="btn btn-outline btn-sm" onclick="verifyAuditChainNow()">Verify Hash Chain</button>
+                <button class="btn btn-outline btn-sm" onclick="downloadAuditReport('pdf')">Export Audit PDF</button>
+                <button class="btn btn-outline btn-sm" onclick="downloadAuditReport('csv')">Export CSV</button>
+                <button class="btn btn-outline btn-sm" onclick="downloadAuditReport('xlsx')">Export Excel</button>
+              </div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-header"><div><div class="card-title">Immutable Electronic Approval &amp; Asset Audit Trail</div><div class="card-sub">Hash-chained, append-only compliance records</div></div></div>
+            <div class="toolbar">
+              <input id="aud-filter-q" placeholder="Filter Allocation ID (AAF-...)" oninput="loadAuditLogsFiltered(true)" />
+              <select id="aud-filter-event" onchange="loadAuditLogsFiltered(true)">
+                <option value="">All Event Types</option>
+                <option value="LOGIN">LOGIN</option>
+                <option value="LOGOUT">LOGOUT</option>
+                <option value="ASSET_CREATED">ASSET_CREATED</option>
+                <option value="ASSET_ALLOCATED">ASSET_ALLOCATED</option>
+                <option value="APPROVAL_STARTED">APPROVAL_STARTED</option>
+                <option value="IT_APPROVED">IT_APPROVED</option>
+                <option value="IT_REJECTED">IT_REJECTED</option>
+                <option value="CORRECTION_REQUESTED">CORRECTION_REQUESTED</option>
+                <option value="EMPLOYEE_NOTIFIED">EMPLOYEE_NOTIFIED</option>
+                <option value="EMPLOYEE_VIEWED">EMPLOYEE_VIEWED</option>
+                <option value="EMPLOYEE_ACCEPTED">EMPLOYEE_ACCEPTED</option>
+                <option value="EMPLOYEE_REJECTED">EMPLOYEE_REJECTED</option>
+                <option value="DOCUMENT_GENERATED">DOCUMENT_GENERATED</option>
+                <option value="DOCUMENT_DOWNLOADED">DOCUMENT_DOWNLOADED</option>
+                <option value="DOCUMENT_VERIFIED">DOCUMENT_VERIFIED</option>
+                <option value="ASSET_REASSIGNED">ASSET_REASSIGNED</option>
+                <option value="ASSET_RETURNED">ASSET_RETURNED</option>
+                <option value="ASSET_REVOKED">ASSET_REVOKED</option>
+                <option value="USER_ROLE_CHANGED">USER_ROLE_CHANGED</option>
+              </select>
+              <input type="date" id="aud-filter-from" onchange="loadAuditLogsFiltered(true)" />
+              <input type="date" id="aud-filter-to" onchange="loadAuditLogsFiltered(true)" />
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Audit ID</th><th>Event</th><th>Actor / Emp ID</th><th>Asset / Serial</th><th>Allocation / Approval</th><th>Timestamp / Auth / IP</th><th>Result</th></tr></thead>
+                <tbody id="aud-logs-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
       </div>
     </div>
   </div>
@@ -1335,6 +1450,85 @@
     </div>
   </div>
 
+  <!-- NEW ENTERPRISE ALLOCATION MODAL -->
+  <div class="modal-backdrop" id="new-allocation-modal">
+    <div class="modal" style="max-width:700px;">
+      <div class="modal-header">
+        <div><span class="modal-title">New Enterprise Asset Allocation</span><div style="font-size:12px;color:var(--muted);">Creates an auditable allocation transaction &amp; handover checklist</div></div>
+        <button class="btn btn-outline btn-sm" onclick="closeModal('new-allocation-modal')">Close</button>
+      </div>
+      <div class="form-grid" style="grid-template-columns:1fr 1fr; gap:12px;">
+        <div class="field"><label>Available IT Asset *</label><select id="new-alloc-asset"></select></div>
+        <div class="field"><label>Assign to Employee *</label><select id="new-alloc-employee"></select></div>
+        <div class="field"><label>Allocation Type</label><select id="new-alloc-type"><option value="Permanent">Permanent</option><option value="Temporary">Temporary</option><option value="Standby">Standby</option><option value="Replacement">Replacement</option></select></div>
+        <div class="field"><label>Handover Condition *</label><select id="new-alloc-cond"><option value="NEW">NEW</option><option value="GOOD" selected>GOOD</option><option value="USED">USED</option><option value="DAMAGED">DAMAGED</option></select></div>
+        <div class="field"><label>Allocation Date</label><input type="date" id="new-alloc-date" /></div>
+        <div class="field"><label>Expected Return Date (Optional)</label><input type="date" id="new-alloc-return" /></div>
+      </div>
+      <div style="margin-top:12px;">
+        <label style="font-size:12px;font-weight:700;display:block;margin-bottom:6px;">Physical Handover Checklist:</label>
+        <div id="new-alloc-checklist" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+      </div>
+      <div class="form-grid" style="grid-template-columns:1fr 1fr; gap:12px; margin-top:12px;">
+        <div class="field"><label>Condition / Inspection Notes</label><input id="new-alloc-cond-notes" placeholder="e.g. No scratches, battery normal" /></div>
+        <div class="field"><label>Allocation Remarks</label><input id="new-alloc-remarks" placeholder="Ticket / Business justification" /></div>
+      </div>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:12.5px;cursor:pointer;">
+        <input type="checkbox" id="new-alloc-mgr-req" />
+        <span>Require Manager / Approver sign-off before IT Engineering Review</span>
+      </label>
+      <div class="modal-footer">
+        <button class="btn btn-outline" onclick="closeModal('new-allocation-modal')">Cancel</button>
+        <button class="btn btn-outline" onclick="submitNewAllocation(false)">Save Draft (ALLOCATED)</button>
+        <button class="btn btn-primary" onclick="submitNewAllocation(true)">Initiate &amp; Submit for Approval</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ALLOCATION REVIEW, WORKFLOW STEPPER & SIGN-OFF MODAL -->
+  <div class="modal-backdrop" id="alloc-detail-modal">
+    <div class="modal" style="max-width:960px; width:96vw;">
+      <div class="modal-header">
+        <div>
+          <span class="modal-title" id="alloc-det-title">Allocation Details</span>
+          <div style="font-size:12px; color:var(--muted);" id="alloc-det-sub"></div>
+        </div>
+        <button class="btn btn-outline btn-sm" onclick="closeModal('alloc-detail-modal')">Close</button>
+      </div>
+      <div id="alloc-det-stepper" style="margin-bottom:14px;"></div>
+      <div id="alloc-det-body" style="max-height:60vh; overflow-y:auto;"></div>
+      <div class="modal-footer" id="alloc-det-actions" style="flex-wrap:wrap;"></div>
+    </div>
+  </div>
+
+  <!-- EXPLICIT APPROVAL / ACKNOWLEDGEMENT CONFIRMATION MODAL -->
+  <div class="modal-backdrop" id="ent-confirm-modal" style="z-index:85;">
+    <div class="modal" style="max-width:560px;">
+      <div class="modal-header">
+        <span class="modal-title" id="ent-confirm-title">Confirm Action</span>
+        <button class="btn btn-outline btn-sm" onclick="closeModal('ent-confirm-modal')">Close</button>
+      </div>
+      <div id="ent-confirm-msg" style="font-size:13px;line-height:1.55;"></div>
+      <div class="field" style="margin-top:10px;">
+        <label>Approval / Acknowledgement Comments (Optional)</label>
+        <input id="ent-confirm-comments" placeholder="Verified physical device serial and accessories" />
+      </div>
+      <div class="field" style="margin-top:10px; padding:10px; background:#F8FAFC; border:1px solid var(--border); border-radius:9px;">
+        <label>Optional Visual Stamp Name (NOT primary evidence — bound strictly to this transaction)</label>
+        <input id="ent-opt-typed-name" placeholder="Leave blank for purely electronic identity approval, or type name for visual stamp" />
+        <input type="hidden" id="ent-confirm-opt-sig" />
+      </div>
+      <label style="display:flex;align-items:flex-start;gap:8px;margin-top:12px;font-size:12.5px;font-weight:600;cursor:pointer;">
+        <input type="checkbox" id="ent-confirm-terms" style="margin-top:3px;" />
+        <span>I confirm the above statement and authorize recording this electronic sign-off with my authenticated identity.</span>
+      </label>
+      <div class="modal-footer">
+        <button class="btn btn-outline" onclick="closeModal('ent-confirm-modal')">Cancel</button>
+        <button class="btn btn-primary" id="ent-confirm-btn">Confirm</button>
+      </div>
+    </div>
+  </div>
+
   <!-- CUSTOM ANIMATED UI DIALOG (Replaces browser alert/confirm/prompt) -->
   <div class="modal-backdrop" id="ui-dialog-backdrop" style="z-index:90;">
     <div class="modal modal-sm ui-dialog-box" role="dialog" aria-modal="true" aria-labelledby="ui-dlg-title">
@@ -1364,5 +1558,7 @@
     <script src="/static/js/qr.js"></script>
     <script src="/static/js/features.js"></script>
     <script src="/static/js/operations.js"></script>
+    <script src="/static/js/allocations.js"></script>
+    <script src="/static/js/audit_portal.js"></script>
 </body>
 </html>

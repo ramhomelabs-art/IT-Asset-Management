@@ -34,6 +34,16 @@ from flask import (
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 from config import get_config
+from itam.db_access import resolve_db_path
+from itam.db_schema import init_enterprise_schema
+from itam.security import (
+    ensure_csrf_token,
+    get_actor_context,
+    rate_limiter,
+    record_security_event,
+)
+from itam.services.audit import AuditService
+from itam.services.oidc import EntraOIDCService
 
 cfg = get_config()
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -77,11 +87,21 @@ app.config["SESSION_COOKIE_SECURE"] = cfg.SESSION_COOKIE_SECURE
 app.config["MAX_CONTENT_LENGTH"] = cfg.MAX_CONTENT_LENGTH
 
 
+@app.after_request
+def apply_security_headers(resp):
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    resp.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=()")
+    return resp
+
+
 # ── Database Helpers ─────────────────────────────────────────────────────────
 def get_db():
     if "db" not in g:
-        g.db = sqlite3.connect(DB_PATH, timeout=15.0)
+        g.db = sqlite3.connect(resolve_db_path(), timeout=15.0)
         g.db.row_factory = sqlite3.Row
+        g.db.execute("PRAGMA foreign_keys = ON")
         g.db.execute("PRAGMA journal_mode=WAL")
         g.db.execute("PRAGMA busy_timeout=5000")
     return g.db
@@ -101,7 +121,7 @@ def _ensure_col(cur, table, col, col_def):
 
 
 def init_db():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(resolve_db_path())
     conn.row_factory = sqlite3.Row
     cur = conn.cursor()
 
@@ -492,6 +512,7 @@ def init_db():
     seed_users(conn)
     for u_row in cur.execute("SELECT full_name FROM users WHERE full_name != ''").fetchall():
         cur.execute("INSERT OR IGNORE INTO dropdown_lists (list_name, value) VALUES ('Staff', ?)", (u_row[0],))
+    init_enterprise_schema(conn)
     conn.commit()
     conn.close()
     # Daily automatic DB backup
@@ -737,7 +758,7 @@ def get_role_perms(db, role_name):
 
 
 def has_perm(page_key, action_type):
-    if session.get("role") == "Admin":
+    if session.get("role") in ("Admin", "System Administrator"):
         return True
     db = get_db()
     perms = get_role_perms(db, session.get("role", ""))
@@ -745,7 +766,7 @@ def has_perm(page_key, action_type):
 
 
 def is_admin():
-    return session.get("role") == "Admin"
+    return session.get("role") in ("Admin", "System Administrator")
 
 
 def can_edit_record(created_by):
@@ -874,15 +895,30 @@ def index():
 
 @app.route("/api/auth/me", methods=["GET"])
 def auth_me():
+    oidc = EntraOIDCService(cfg)
     if not session.get("staff_name"):
-        return jsonify({"authenticated": False})
+        return jsonify({
+            "authenticated": False,
+            "auth_mode": cfg.AUTH_MODE,
+            "oidc_configured": oidc.is_configured(),
+        })
     db = get_db()
     perms = get_role_perms(db, session.get("role", "Staff"))
+    actor = get_actor_context(db) or {}
     return jsonify({
         "authenticated": True,
+        "auth_mode": cfg.AUTH_MODE,
+        "oidc_configured": oidc.is_configured(),
+        "csrf_token": ensure_csrf_token(),
         "username": session.get("username"),
         "staff_name": session.get("staff_name"),
+        "employee_id": actor.get("employee_id", ""),
+        "department": actor.get("department", ""),
         "role": session.get("role"),
+        "role_keys": actor.get("role_keys", []),
+        "perm_keys": sorted(actor.get("perm_keys", set())),
+        "auth_method": actor.get("auth_method", "Local Password"),
+        "mfa_verified": actor.get("mfa_verified", False),
         "is_admin": is_admin(),
         "permissions": perms,
         "session_id": session.get("session_id"),
@@ -892,29 +928,40 @@ def auth_me():
 
 @app.route("/api/auth/login", methods=["POST"])
 def auth_login():
+    db = get_db()
+    if cfg.AUTH_MODE == "oidc_only":
+        return jsonify({"error": "Local password login is disabled; sign in using Corporate SSO"}), 403
     data = request.get_json(force=True)
     identifier = (data.get("username") or data.get("login_id") or "").strip().lower()
     password = data.get("password") or ""
     if not identifier or not password:
         return jsonify({"error": "Login ID / Email and password are required"}), 400
+    ip = request.headers.get("X-Forwarded-For", request.remote_addr or "127.0.0.1").split(",")[0].strip()
+    if not rate_limiter.allow(f"login:{ip}", 25, 60):
+        record_security_event(db, "LOGIN_RATE_LIMIT", f"Rate limit hit for {identifier}", identifier)
+        db.commit()
+        return jsonify({"error": "Too many login attempts. Try again shortly."}), 429
 
-    db = get_db()
     user = db.execute(
         """
         SELECT * FROM users
-        WHERE lower(trim(username)) = ?
-           OR (login_id != '' AND lower(trim(login_id)) = ?)
-           OR (email != '' AND lower(trim(email)) = ?)
-           OR lower(trim(full_name)) = ?
+        WHERE deleted_at IS NULL AND COALESCE(is_active, 1) = 1
+          AND (
+               lower(trim(username)) = ?
+            OR (login_id != '' AND lower(trim(login_id)) = ?)
+            OR (email != '' AND lower(trim(email)) = ?)
+            OR lower(trim(full_name)) = ?
+          )
         """,
         (identifier, identifier, identifier, identifier),
     ).fetchone()
     if not user or not check_password_hash(user["password_hash"], password):
+        record_security_event(db, "LOGIN_FAILED", "Invalid credentials", identifier)
+        db.commit()
         return jsonify({"error": "Invalid credentials"}), 401
 
     now_iso = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     sid = str(uuid.uuid4())[:8]
-    ip = request.remote_addr or "127.0.0.1"
     dev = parse_device(request.headers.get("User-Agent", ""))
 
     db.execute(
@@ -928,7 +975,13 @@ def auth_login():
     session["role"] = user["role"]
     session["session_id"] = sid
     session["login_time"] = now_iso
+    session["auth_method"] = "Local Password"
+    session["mfa_verified"] = False
+    session["auth_time"] = int(datetime.datetime.utcnow().timestamp())
+    ensure_csrf_token()
 
+    actor = get_actor_context(db)
+    AuditService.record(db, "LOGIN", actor, details={"provider": "local", "device": dev})
     log_history(db, user["full_name"], "Session", sid, "Login", f"{user['full_name']} signed in from {dev} ({ip})")
     db.commit()
     return jsonify({"ok": True, "username": user["username"], "staff_name": user["full_name"], "role": user["role"]})
@@ -974,6 +1027,7 @@ def auth_logout():
     staff = session.get("staff_name")
     if sid and staff:
         db = get_db()
+        actor = get_actor_context(db)
         row = db.execute("SELECT login_time FROM user_sessions WHERE id = ?", (sid,)).fetchone()
         now = datetime.datetime.now()
         now_iso = now.strftime("%Y-%m-%d %H:%M:%S")
@@ -982,6 +1036,7 @@ def auth_logout():
             login_dt = datetime.datetime.strptime(row["login_time"], "%Y-%m-%d %H:%M:%S")
             dur = max(0, int((now - login_dt).total_seconds()))
         db.execute("UPDATE user_sessions SET last_seen = ?, logout_time = ?, duration_seconds = ? WHERE id = ?", (now_iso, now_iso, dur, sid))
+        AuditService.record(db, "LOGOUT", actor or {"full_name": staff}, details={"duration_seconds": dur})
         log_history(db, staff, "Session", sid, "Logout", f"{staff} signed out (duration: {dur // 60}m {dur % 60}s)")
         db.commit()
     session.clear()
@@ -1066,11 +1121,20 @@ def create_user():
     if login_id and db.execute("SELECT 1 FROM users WHERE lower(login_id) = ? OR lower(username) = ?", (login_id, login_id)).fetchone():
         return jsonify({"error": "Login ID already exists"}), 409
     now_iso = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    u_uuid = str(uuid.uuid4())
+    emp_id = (data.get("employee_id") or "").strip()
+    dept = (data.get("department") or "IT Operations").strip()
     try:
-        db.execute(
-            "INSERT INTO users (username, login_id, email, full_name, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (uname, login_id, email, fname, generate_password_hash(pw), role, now_iso),
+        cur = db.execute(
+            "INSERT INTO users (user_uuid, username, login_id, email, full_name, employee_id, department, password_hash, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (u_uuid, uname, login_id, email, fname, emp_id, dept, generate_password_hash(pw), role, now_iso, now_iso),
         )
+        new_uid = cur.lastrowid
+        if not emp_id:
+            db.execute("UPDATE users SET employee_id = ? WHERE id = ?", (f"EMP-{new_uid:05d}", new_uid))
+        r_row = db.execute("SELECT id FROM roles WHERE name = ? OR role_key = ?", (role, role)).fetchone()
+        if r_row:
+            db.execute("INSERT OR IGNORE INTO user_roles (user_id, role_id, granted_by, granted_at) VALUES (?, ?, ?, ?)", (new_uid, r_row["id"], session.get("username", "admin"), now_iso))
         db.execute("INSERT OR IGNORE INTO dropdown_lists (list_name, value) VALUES ('Staff', ?)", (fname,))
         log_history(db, session["staff_name"], "Users", uname, "Create", f"Created user {fname} (Login ID: {login_id}, Email: {email or '—'}, Role: {role})")
         db.commit()
@@ -1098,10 +1162,15 @@ def update_user_profile(uid):
     if email and db.execute("SELECT 1 FROM users WHERE lower(email) = ? AND id != ?", (email, uid)).fetchone():
         return jsonify({"error": "Email ID already in use"}), 409
     try:
+        now_ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         db.execute(
-            "UPDATE users SET username = ?, login_id = ?, email = ?, full_name = ?, role = ? WHERE id = ?",
-            (uname, login_id, email, fname, role, uid),
+            "UPDATE users SET username = ?, login_id = ?, email = ?, full_name = ?, role = ?, updated_at = ? WHERE id = ?",
+            (uname, login_id, email, fname, role, now_ts, uid),
         )
+        r_row = db.execute("SELECT id FROM roles WHERE name = ? OR role_key = ?", (role, role)).fetchone()
+        if r_row:
+            db.execute("DELETE FROM user_roles WHERE user_id = ?", (uid,))
+            db.execute("INSERT OR IGNORE INTO user_roles (user_id, role_id, granted_by, granted_at) VALUES (?, ?, ?, ?)", (uid, r_row["id"], session.get("username", "admin"), now_ts))
         db.execute("INSERT OR IGNORE INTO dropdown_lists (list_name, value) VALUES ('Staff', ?)", (fname,))
         log_history(db, session["staff_name"], "Users", uname, "UpdateProfile", f"Updated profile for {fname}", old_d, {"username": uname, "login_id": login_id, "email": email, "full_name": fname, "role": role})
         db.commit()
@@ -1119,7 +1188,13 @@ def update_user_role(uid):
     u = db.execute("SELECT username, role FROM users WHERE id = ?", (uid,)).fetchone()
     if not u:
         return jsonify({"error": "User not found"}), 404
-    db.execute("UPDATE users SET role = ? WHERE id = ?", (role, uid))
+    db.execute("UPDATE users SET role = ?, updated_at = ? WHERE id = ?", (role, datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), uid))
+    r_row = db.execute("SELECT id FROM roles WHERE name = ? OR role_key = ?", (role, role)).fetchone()
+    if r_row:
+        db.execute("DELETE FROM user_roles WHERE user_id = ?", (uid,))
+        db.execute("INSERT OR IGNORE INTO user_roles (user_id, role_id, granted_by, granted_at) VALUES (?, ?, ?, ?)", (uid, r_row["id"], session.get("username", "admin"), datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+    actor = get_actor_context(db)
+    AuditService.record(db, "USER_ROLE_CHANGED", actor, details={"target_username": u["username"], "old_role": u["role"], "new_role": role})
     log_history(db, session["staff_name"], "Users", u["username"], "UpdateRole", f"Changed {u['username']} role from {u['role']} to {role}")
     db.commit()
     return jsonify({"ok": True})
@@ -4539,6 +4614,9 @@ def handle_unexpected_error(err):
         return jsonify({"error": "Internal server error"}), 500
     return "An unexpected error occurred. Please try again.", 500
 
+
+from itam.routes_enterprise import ent_bp
+app.register_blueprint(ent_bp)
 
 init_db()
 

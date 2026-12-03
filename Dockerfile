@@ -9,7 +9,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     IT_THREADS=8 \
     IT_DB_PATH=/app/data/inventory.db \
     IT_BACKUP_DIR=/app/data/backups \
-    IT_UPLOAD_DIR=/app/data/uploads
+    IT_UPLOAD_DIR=/app/data/uploads \
+    IT_VAULT_DIR=/app/data/vault \
+    IT_AUTH_MODE=hybrid
 
 WORKDIR /app
 
@@ -24,11 +26,12 @@ COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app.py config.py wsgi.py README.md ./
+COPY itam ./itam
 COPY templates ./templates
 COPY static ./static
 
 RUN groupadd --system itam && useradd --system --gid itam --home /app itam \
-    && mkdir -p /app/data/backups /app/data/uploads \
+    && mkdir -p /app/data/backups /app/data/uploads /app/data/vault/documents /app/data/vault/signatures /app/data/vault/photos /app/data/vault/audit_exports \
     && chown -R itam:itam /app
 
 USER itam

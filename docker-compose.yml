@@ -18,6 +18,14 @@ services:
       IT_DB_PATH: /app/data/inventory.db
       IT_BACKUP_DIR: /app/data/backups
       IT_UPLOAD_DIR: /app/data/uploads
+      IT_VAULT_DIR: /app/data/vault
+      IT_VAULT_KEY: ${IT_VAULT_KEY:-change-this-vault-key-in-production}
+      IT_AUTH_MODE: ${IT_AUTH_MODE:-hybrid}
+      ENTRA_TENANT_ID: ${ENTRA_TENANT_ID:-}
+      ENTRA_CLIENT_ID: ${ENTRA_CLIENT_ID:-}
+      ENTRA_CLIENT_SECRET: ${ENTRA_CLIENT_SECRET:-}
+      ENTRA_REDIRECT_URI: ${ENTRA_REDIRECT_URI:-}
+      IT_STEP_UP_MFA: ${IT_STEP_UP_MFA:-0}
     volumes:
       - itam_data:/app/data
     healthcheck:

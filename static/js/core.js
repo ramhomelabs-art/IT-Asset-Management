@@ -288,7 +288,11 @@ const api = async (url, opts = {}) => {
   }
 
   const isFormData = typeof FormData !== 'undefined' && opts.body instanceof FormData;
-  const headers = isFormData ? (opts.headers || {}) : { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+  const method = String(opts.method || 'GET').toUpperCase();
+  const csrfHdr = (method !== 'GET' && method !== 'HEAD' && state.csrfToken) ? { 'X-CSRF-Token': state.csrfToken } : {};
+  const headers = isFormData
+    ? { ...csrfHdr, ...(opts.headers || {}) }
+    : { 'Content-Type': 'application/json', ...csrfHdr, ...(opts.headers || {}) };
 
   try {
     const res = await fetch(url, { ...opts, headers });
@@ -313,8 +317,16 @@ const api = async (url, opts = {}) => {
 
 const openModal = (id) => document.getElementById(id).classList.add('open');
 const closeModal = (id) => document.getElementById(id).classList.remove('open');
+const hasEntPerm = (permKey) => {
+  const pk = state.user?.perm_keys || [];
+  const rk = state.user?.role_keys || [];
+  return rk.includes('SYSTEM_ADMIN') || pk.includes(permKey);
+};
+
 const hasPerm = (page, act) => {
   if (page === 'my-assets') return Boolean(state.user);
+  if (page === 'allocations') return Boolean(state.user) && (hasEntPerm('allocation.read') || hasEntPerm('approval.it.review') || hasEntPerm('ack.own.read'));
+  if (page === 'audit-portal') return Boolean(state.user) && (hasEntPerm('audit.read') || hasEntPerm('document.verify'));
   if (page === 'server-config') return Boolean(state.user?.is_admin);
   return state.user?.is_admin || Boolean(state.user?.permissions?.[page]?.[act]);
 };
@@ -402,20 +414,43 @@ async function init() {
 
 async function checkAuth() {
   const me = await api('/api/auth/me');
+  const ssoBtn = document.getElementById('login-sso-btn');
+  if (ssoBtn) ssoBtn.classList.toggle('hidden', !me.oidc_configured);
+  const localForm = document.getElementById('login-local-fields');
+  if (localForm) localForm.classList.toggle('hidden', me.auth_mode === 'oidc_only');
   if (!me.authenticated) {
     state.user = null;
+    state.csrfToken = '';
     resetLoginFormState();
     document.getElementById('login-screen').classList.remove('hidden');
     document.getElementById('app-shell').classList.add('hidden');
     return;
   }
   state.user = me;
+  state.csrfToken = me.csrf_token || '';
   document.getElementById('login-screen').classList.add('hidden');
   document.getElementById('app-shell').classList.remove('hidden');
-  document.getElementById('current-user-label').textContent = me.staff_name;
-  document.getElementById('current-role-badge').textContent = me.role;
+  const roleTitleMap = {
+    SYSTEM_ADMIN: 'System Admin',
+    IT_ASSET_ADMIN: 'IT Asset Admin',
+    IT_ENGINEERING: 'IT Engineering',
+    EMPLOYEE: 'Employee',
+    MANAGER_APPROVER: 'Manager',
+    AUDITOR: 'Auditor',
+  };
+  const rKeys = me.role_keys || [];
+  const primaryRoleText = (rKeys.length ? (roleTitleMap[rKeys[0]] || rKeys[0]) : me.role) || 'User';
+  const lblEl = document.getElementById('current-user-label');
+  const badgeEl = document.getElementById('current-role-badge');
+  lblEl.textContent = me.staff_name;
+  badgeEl.textContent = rKeys.length > 1 ? `${primaryRoleText} +${rKeys.length - 1}` : primaryRoleText;
+  const pill = lblEl.closest('.user-pill');
+  if (pill) {
+    const prettyRoles = rKeys.map(k => roleTitleMap[k] || k).join(', ') || me.role;
+    pill.title = `${me.staff_name}${me.employee_id ? ` • ${me.employee_id}` : ''}\nRoles: ${prettyRoles}\nAuth: ${me.auth_method || 'Local'}`;
+  }
 
-  const navPages = ['dashboard','assets','storage','standby','movement','scrap','audit','handover','maintenance','my-assets','approvals','history','settings','rbac'];
+  const navPages = ['dashboard','assets','storage','standby','movement','scrap','audit','handover','maintenance','my-assets','allocations','approvals','audit-portal','history','settings','rbac'];
   navPages.forEach(p => {
     const el = document.getElementById(`nav-${p}`);
     if (el) el.classList.toggle('hidden', !hasPerm(p, 'read'));
@@ -621,10 +656,13 @@ function switchTab(tab, el) {
     dashboard: 'Dashboard', assets: 'IT Assets Register', storage: 'Accessories',
     standby: 'Standby', movement: 'Asset Location Movement', scrap: 'Scrap Register', audit: 'IT Asset & Accessory Audit', handover: 'Shift Handover',
     maintenance: 'Preventive Maintenance & Service Log', 'my-assets': 'My Assigned Assets',
+    allocations: 'Enterprise Asset Allocations & Sign-Off', 'audit-portal': 'Audit & Compliance Verification',
     approvals: 'Change Approvals', history: 'Logs', settings: 'Settings', 'server-config': 'Server Configuration', rbac: 'Users'
   };
   document.getElementById('page-title').textContent = titles[tab] || tab;
   if (tab === 'dashboard' && typeof loadDashboard === 'function') loadDashboard();
+  if (tab === 'allocations' && typeof loadAllocationsTab === 'function') loadAllocationsTab();
+  if (tab === 'audit-portal' && typeof loadAuditPortalTab === 'function') loadAuditPortalTab();
   if (tab === 'audit' && typeof loadAudit === 'function') loadAudit();
   if (tab === 'movement' && typeof loadMovements === 'function') loadMovements();
   if (tab === 'maintenance' && typeof loadMaintenance === 'function') loadMaintenance();
