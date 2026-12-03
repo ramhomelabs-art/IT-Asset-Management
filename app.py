@@ -38,9 +38,12 @@ from config import get_config
 cfg = get_config()
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = cfg.DB_PATH
-BACKUP_DIR = os.path.join(BASE_DIR, "backups")
+_db_parent = os.path.dirname(os.path.abspath(DB_PATH))
+if _db_parent:
+    os.makedirs(_db_parent, exist_ok=True)
+BACKUP_DIR = os.environ.get("IT_BACKUP_DIR", os.path.join(BASE_DIR, "backups"))
 os.makedirs(BACKUP_DIR, exist_ok=True)
-UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
+UPLOAD_DIR = os.environ.get("IT_UPLOAD_DIR", os.path.join(BASE_DIR, "uploads"))
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 ALLOWED_EXTS = {".pdf", ".png", ".jpg", ".jpeg", ".webp", ".eml", ".msg", ".txt"}
 EXCEL_SEED_PATH = os.path.join(os.path.dirname(BASE_DIR), "IT_Inventory_Dashboard (5).xlsx")
@@ -57,6 +60,7 @@ ALL_PAGES = [
     ("movement", "Asset Movement"),
     ("scrap", "Scrap Register"),
     ("handover", "Shift Handover"),
+    ("maintenance", "Maintenance"),
     ("approvals", "Approvals"),
     ("history", "Logs"),
     ("settings", "Settings"),
@@ -290,6 +294,11 @@ def init_db():
     _ensure_col(cur, "assets", "audit_pending", "INTEGER DEFAULT 0")
     _ensure_col(cur, "assets", "source_storage_id", "INTEGER DEFAULT NULL")
     _ensure_col(cur, "assets", "site", "TEXT DEFAULT ''")
+    _ensure_col(cur, "assets", "make", "TEXT DEFAULT ''")
+    _ensure_col(cur, "assets", "model", "TEXT DEFAULT ''")
+    for arow in cur.execute("SELECT id, make_model FROM assets WHERE COALESCE(TRIM(make), '') = '' AND COALESCE(TRIM(model), '') = '' AND COALESCE(TRIM(make_model), '') != ''").fetchall():
+        parts = arow["make_model"].strip().split(None, 1)
+        cur.execute("UPDATE assets SET make = ?, model = ? WHERE id = ?", (parts[0], parts[1] if len(parts) > 1 else "", arow["id"]))
     _ensure_col(cur, "storage_items", "created_by", "TEXT DEFAULT 'admin'")
     _ensure_col(cur, "storage_items", "cost", "TEXT DEFAULT ''")
     _ensure_col(cur, "storage_items", "serial_number", "TEXT DEFAULT ''")
@@ -387,13 +396,92 @@ def init_db():
     cur.execute("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('audit_interval_days', '1')")
     cur.execute("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('audit_interval_label', '1 Day')")
 
+    default_asset_id_cfg = {
+        "prefix": "AST",
+        "accessory_prefix": "ACC",
+        "include_site": True,
+        "include_category": True,
+        "separator": "-",
+        "digits": 3,
+        "site_codes": {"Bidadi - Plant": "BD"},
+        "category_codes": {
+            "Laptop": "LPT",
+            "Desktop": "DT",
+            "Monitor": "MON",
+            "Server": "SRV",
+            "Network Switch": "NSW",
+            "Router / Firewall": "RTR",
+            "Printer / Scanner": "PRT",
+            "UPS": "UPS",
+            "Docking Station": "DCK",
+            "Thin Client": "TC",
+            "Tablet / Mobile": "MOB",
+            "Other IT Asset": "AST",
+            "Keyboard & Mouse": "KBM",
+            "Headset": "HDS",
+            "Cable / Adapter": "CBL",
+            "Charger / Power Adapter": "CHG",
+            "Storage Drive / Pendrive": "STR",
+            "Bag / Sleeve": "BAG",
+            "RAM / SSD / Spare": "SPR",
+            "Webcam": "CAM",
+            "Other Accessory": "ACC",
+        },
+    }
+    cur.execute("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('asset_id_config', ?)", (json.dumps(default_asset_id_cfg),))
+    default_site_mappings = {
+        "Bidadi - Plant": {
+            "locations": ["IT Store", "Server Room", "Main Floor", "Operations Bay", "Conference Room", "Reception"],
+            "lockers": ["ST-01", "ST-02", "ST-03"],
+        }
+    }
+    cur.execute("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('site_mappings', ?)", (json.dumps(default_site_mappings),))
+
     seed_roles(conn)
     # Migrate legacy 'Staff' role to 'User'
     conn.execute("UPDATE users SET role = 'User' WHERE role = 'Staff'")
     conn.execute("DELETE FROM roles WHERE name = 'Staff'")
-    cur.execute("INSERT OR IGNORE INTO dropdown_lists (list_name, value) VALUES ('Assign Type', 'Temporary')")
-    cur.execute("INSERT OR IGNORE INTO dropdown_lists (list_name, value) VALUES ('Assign Type', 'Replacement')")
-    cur.execute("INSERT OR IGNORE INTO dropdown_lists (list_name, value) VALUES ('Site', 'Bidadi - Plant')")
+    default_lists = {
+        "Assign Type": ["Temporary", "Replacement"],
+        "Site": ["Bidadi - Plant"],
+        "Category": [
+            "Laptop", "Desktop", "Monitor", "Server", "Network Switch",
+            "Router / Firewall", "Printer / Scanner", "UPS", "Docking Station",
+            "Thin Client", "Tablet / Mobile", "Other IT Asset",
+        ],
+        "Accessory Category": [
+            "Keyboard & Mouse", "Headset", "Cable / Adapter",
+            "Charger / Power Adapter", "Storage Drive / Pendrive",
+            "Docking Station", "Bag / Sleeve", "RAM / SSD / Spare",
+            "Webcam", "Other Accessory",
+        ],
+        "Condition": ["New", "Good", "Fair", "Faulty", "Damaged"],
+        "Status": ["In Stock", "In Use", "Standby", "Temporary", "Replacement", "Faulty", "Under Repair", "Scrap"],
+        "Location": ["IT Store", "Server Room", "Main Floor", "Operations Bay", "Conference Room", "Reception"],
+        "Storage Location": ["IT Store - Rack A", "IT Store - Rack B", "Cabinet 1", "Cabinet 2"],
+        "Storage ID": ["ST-01", "ST-02", "ST-03"],
+        "Item Description": [
+            "USB-C Dock", "Wireless Mouse", "Wireless Keyboard",
+            "HDMI Cable", "DP Cable", "Laptop Charger", "Headset", "Patch Cord",
+        ],
+        "Scrap Reason": [
+            "Beyond repair", "Obsolete / End of life", "Physical damage",
+            "Battery swollen / faulty", "Motherboard failure",
+        ],
+        "Disposal Method": ["Recycle", "Vendor Buyback", "Authorized E-Waste", "Destroy"],
+        "Staff": ["IT Admin"],
+    }
+    # Separate accessory-only items from IT Asset Category if unused by existing assets
+    for acc_only in ("Keyboard & Mouse", "Headset", "Cable / Adapter", "Storage Drive", "Other"):
+        if cur.execute("SELECT COUNT(*) FROM assets WHERE category = ?", (acc_only,)).fetchone()[0] == 0:
+            cur.execute("DELETE FROM dropdown_lists WHERE list_name = 'Category' AND value = ?", (acc_only,))
+    for it_cat in ("Thin Client", "Tablet / Mobile", "Other IT Asset"):
+        if cur.execute("SELECT COUNT(*) FROM dropdown_lists WHERE list_name = 'Category' AND value = ?", (it_cat,)).fetchone()[0] == 0:
+            cur.execute("INSERT OR IGNORE INTO dropdown_lists (list_name, value) VALUES ('Category', ?)", (it_cat,))
+    for lname, vals in default_lists.items():
+        if cur.execute("SELECT COUNT(*) FROM dropdown_lists WHERE list_name = ?", (lname,)).fetchone()[0] == 0:
+            for val in vals:
+                cur.execute("INSERT OR IGNORE INTO dropdown_lists (list_name, value) VALUES (?, ?)", (lname, val))
     for desc_row in cur.execute("SELECT DISTINCT item_description FROM storage_items WHERE item_description != '' UNION SELECT DISTINCT item_description FROM assets WHERE item_description != ''").fetchall():
         cur.execute("INSERT OR IGNORE INTO dropdown_lists (list_name, value) VALUES ('Item Description', ?)", (desc_row[0],))
     cur.execute("UPDATE assets SET site = 'Bidadi - Plant' WHERE site IS NULL OR site = ''")
@@ -402,6 +490,8 @@ def init_db():
     if cur.execute("SELECT COUNT(*) FROM assets").fetchone()[0] == 0 and os.path.exists(EXCEL_SEED_PATH):
         seed_from_excel(conn)
     seed_users(conn)
+    for u_row in cur.execute("SELECT full_name FROM users WHERE full_name != ''").fetchall():
+        cur.execute("INSERT OR IGNORE INTO dropdown_lists (list_name, value) VALUES ('Staff', ?)", (u_row[0],))
     conn.commit()
     conn.close()
     # Daily automatic DB backup
@@ -692,6 +782,17 @@ def require_login(fn):
     return wrapper
 
 
+def require_admin(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        if not session.get("staff_name"):
+            return jsonify({"error": "Authentication required"}), 401
+        if not is_admin():
+            return jsonify({"error": "Admin access required"}), 403
+        return fn(*args, **kwargs)
+    return wrapper
+
+
 def require_perm(page_key, action_type="read"):
     def decorator(fn):
         @wraps(fn)
@@ -717,7 +818,7 @@ def get_brand_settings():
     })
 
 
-@app.route("/api/settings/brand", methods=["POST"])
+@app.route("/api/settings/brand", methods=["POST", "PUT"])
 @require_perm("settings", "write")
 def update_brand_settings():
     data = request.get_json(force=True)
@@ -1024,17 +1125,44 @@ def update_user_role(uid):
     return jsonify({"ok": True})
 
 
+def _check_reset_current_password(db, target_uid, current_pw):
+    if not current_pw:
+        return None, ("Current password is required", 400)
+    target = db.execute("SELECT id, username, password_hash FROM users WHERE id = ?", (target_uid,)).fetchone()
+    if not target:
+        return None, ("User not found", 404)
+    actor = db.execute("SELECT id, password_hash FROM users WHERE id = ?", (session.get("user_id"),)).fetchone()
+    valid_target = check_password_hash(target["password_hash"], current_pw)
+    valid_actor = bool(actor and target["id"] != actor["id"] and check_password_hash(actor["password_hash"], current_pw))
+    if not valid_target and not valid_actor:
+        return None, ("Current password is incorrect", 403)
+    return target, None
+
+
+@app.route("/api/users/<int:uid>/verify-current-password", methods=["POST"])
+@require_perm("rbac", "write")
+def verify_user_current_password(uid):
+    data = request.get_json(force=True)
+    current_pw = data.get("current_password") or ""
+    db = get_db()
+    target, err = _check_reset_current_password(db, uid, current_pw)
+    if err:
+        return jsonify({"error": err[0]}), err[1]
+    return jsonify({"ok": True, "username": target["username"]})
+
+
 @app.route("/api/users/<int:uid>/reset-password", methods=["POST"])
 @require_perm("rbac", "write")
 def reset_user_password(uid):
     data = request.get_json(force=True)
+    current_pw = data.get("current_password") or ""
     pw = data.get("new_password") or ""
     if len(pw) < 4:
-        return jsonify({"error": "Password must be at least 4 characters"}), 400
+        return jsonify({"error": "New password must be at least 4 characters"}), 400
     db = get_db()
-    u = db.execute("SELECT username FROM users WHERE id = ?", (uid,)).fetchone()
-    if not u:
-        return jsonify({"error": "User not found"}), 404
+    u, err = _check_reset_current_password(db, uid, current_pw)
+    if err:
+        return jsonify({"error": err[0]}), err[1]
     db.execute("UPDATE users SET password_hash = ? WHERE id = ?", (generate_password_hash(pw), uid))
     log_history(db, session["staff_name"], "Users", u["username"], "ResetPassword", f"Reset password for {u['username']}")
     db.commit()
@@ -1308,15 +1436,50 @@ def get_dashboard():
     scrap_rate_pct = round((scrapped / it_total) * 100, 1) if it_total else 0
 
     ages = []
+    age_buckets_map = {"< 1 Yr": 0, "1-2 Yrs": 0, "2-3 Yrs": 0, "3+ Yrs": 0, "No Date": 0}
+    warranty_valid = warranty_soon = warranty_expired = warranty_unset = 0
+    total_asset_value = 0.0
     today = datetime.date.today()
     for a in assets:
+        if a.get("status") == "Scrap":
+            continue
+        qty = a.get("quantity") or 1
+        raw_cost = str(a.get("cost") or "").replace(",", "").replace("$", "").replace("₹", "").strip()
+        try:
+            if raw_cost:
+                total_asset_value += max(0.0, float(raw_cost)) * qty
+        except ValueError:
+            pass
+        ws = a.get("warranty_status") or ""
+        if ws == "Valid":
+            warranty_valid += qty
+        elif ws == "Expiring Soon":
+            warranty_soon += qty
+        elif ws == "Expired":
+            warranty_expired += qty
+        else:
+            warranty_unset += qty
         if a.get("purchase_date"):
             try:
                 pdt = datetime.datetime.strptime(a["purchase_date"][:10], "%Y-%m-%d").date()
-                ages.append(round((today - pdt).days / 365.25, 1))
+                yrs = max(0.0, round((today - pdt).days / 365.25, 1))
+                ages.append(yrs)
+                if yrs < 1.0:
+                    age_buckets_map["< 1 Yr"] += qty
+                elif yrs < 2.0:
+                    age_buckets_map["1-2 Yrs"] += qty
+                elif yrs < 3.0:
+                    age_buckets_map["2-3 Yrs"] += qty
+                else:
+                    age_buckets_map["3+ Yrs"] += qty
             except ValueError:
-                pass
+                age_buckets_map["No Date"] += qty
+        else:
+            age_buckets_map["No Date"] += qty
     avg_age_yrs = round(sum(ages) / len(ages), 1) if ages else 0
+    oldest_age_yrs = round(max(ages), 1) if ages else 0
+    aging_3plus = age_buckets_map["3+ Yrs"]
+    age_buckets = [{"label": k, "count": v} for k, v in age_buckets_map.items()]
 
     last_ho = handovers[0] if handovers else None
     ho_checks_done = sum(1 for k in ("it_store_checked", "pedestals_checked", "inventory_updated", "open_tickets_reviewed") if last_ho and "Done" in (last_ho.get(k) or ""))
@@ -1350,11 +1513,37 @@ def get_dashboard():
             sr = a.get("scrap_reason") or "Unspecified"
             scrap_agg[sr] = scrap_agg.get(sr, 0) + (a.get("quantity") or 0)
 
+    iv_days = get_audit_interval_days(db)
+    lbl_row = db.execute("SELECT value FROM app_settings WHERE key = 'audit_interval_label'").fetchone()
+    iv_label = (lbl_row["value"] if lbl_row and lbl_row["value"] else f"{iv_days} Day{'s' if iv_days != 1 else ''}")
+
     activity_days = []
-    for i in range(6, -1, -1):
-        d_str = (today - datetime.timedelta(days=i)).strftime("%Y-%m-%d")
-        cnt = db.execute("SELECT COUNT(*) FROM history_logs WHERE timestamp LIKE ?", (f"{d_str}%",)).fetchone()[0]
-        activity_days.append({"date": d_str[5:], "count": cnt})
+    if iv_days == 1:
+        today_str_d = today.strftime("%Y-%m-%d")
+        for hr in range(0, 24, 3):
+            hrs = [f"{today_str_d} {h:02d}:" for h in range(hr, hr + 3)]
+            total_c = sum(db.execute("SELECT COUNT(*) FROM history_logs WHERE timestamp LIKE ?", (f"{p}%",)).fetchone()[0] for p in hrs)
+            audit_c = sum(db.execute("SELECT COUNT(*) FROM history_logs WHERE timestamp LIKE ? AND action LIKE 'Audit%'", (f"{p}%",)).fetchone()[0] for p in hrs)
+            activity_days.append({"date": f"{hr:02d}:00", "count": total_c, "audit_count": audit_c})
+    elif iv_days <= 31:
+        for i in range(iv_days - 1, -1, -1):
+            d_str = (today - datetime.timedelta(days=i)).strftime("%Y-%m-%d")
+            cnt = db.execute("SELECT COUNT(*) FROM history_logs WHERE timestamp LIKE ?", (f"{d_str}%",)).fetchone()[0]
+            audit_c = db.execute("SELECT COUNT(*) FROM history_logs WHERE timestamp LIKE ? AND action LIKE 'Audit%'", (f"{d_str}%",)).fetchone()[0]
+            activity_days.append({"date": d_str[5:], "count": cnt, "audit_count": audit_c})
+    else:
+        import math
+        step = max(2, math.ceil(iv_days / 12))
+        start_d = today - datetime.timedelta(days=iv_days - 1)
+        cur_d = start_d
+        while cur_d <= today:
+            end_d = min(today, cur_d + datetime.timedelta(days=step - 1))
+            s_str = cur_d.strftime("%Y-%m-%d")
+            e_str = end_d.strftime("%Y-%m-%d") + " 23:59:59"
+            cnt = db.execute("SELECT COUNT(*) FROM history_logs WHERE timestamp >= ? AND timestamp <= ?", (s_str, e_str)).fetchone()[0]
+            audit_c = db.execute("SELECT COUNT(*) FROM history_logs WHERE timestamp >= ? AND timestamp <= ? AND action LIKE 'Audit%'", (s_str, e_str)).fetchone()[0]
+            activity_days.append({"date": cur_d.strftime("%m-%d"), "count": cnt, "audit_count": audit_c})
+            cur_d = end_d + datetime.timedelta(days=1)
 
     pending_approvals_cnt = db.execute("SELECT COUNT(*) FROM pending_approvals WHERE status = 'Pending'").fetchone()[0]
 
@@ -1428,9 +1617,18 @@ def get_dashboard():
             "fault_rate_pct": fault_rate_pct,
             "scrap_rate_pct": scrap_rate_pct,
             "avg_age_yrs": avg_age_yrs,
+            "oldest_age_yrs": oldest_age_yrs,
+            "aging_3plus": aging_3plus,
+            "total_asset_value": round(total_asset_value, 2),
+            "warranty_valid": warranty_valid,
+            "warranty_soon": warranty_soon,
+            "warranty_expired": warranty_expired,
+            "warranty_unset": warranty_unset,
             "pending_approvals": pending_approvals_cnt,
             "audit_today_count": audit_today_count,
             "audit_total_active": audit_total_active,
+            "audit_interval_days": iv_days,
+            "audit_interval_label": iv_label,
             "audit_today_pct": audit_today_pct,
             "audit_pending_count": audit_pending_count,
             "permanent_assigned": permanent_assigned,
@@ -1440,6 +1638,7 @@ def get_dashboard():
             "warranty_expiring": warranty_expiring,
         },
         "charts": {
+            "age_buckets": age_buckets,
             "by_category": count_by([a for a in assets if a["status"] != "Scrap"] + storage, "category"),
             "by_status": count_by(assets, "status"),
             "by_condition": count_by(assets, "condition", exclude_scrap=True),
@@ -1507,6 +1706,17 @@ def _row_to_asset(r, interval_days=None):
         d["warranty_status"] = "Expiring Soon"
     else:
         d["warranty_status"] = "Valid"
+    mm = (d.get("make_model") or "").strip()
+    mk = (d.get("make") or "").strip()
+    md = (d.get("model") or "").strip()
+    if not mk and not md and mm:
+        parts = mm.split(None, 1)
+        mk = parts[0]
+        md = parts[1] if len(parts) > 1 else ""
+    d["make"] = mk
+    d["model"] = md
+    if not mm and (mk or md):
+        d["make_model"] = f"{mk} {md}".strip()
     return d
 
 
@@ -1519,6 +1729,10 @@ def _apply_create_asset(db, data, owner):
             row_data = {**data, "units": None, "quantity": 1}
             if (u.get("asset_id") or "").strip():
                 row_data["asset_id"] = u["asset_id"].strip()
+            if (u.get("make") or "").strip():
+                row_data["make"] = u["make"].strip()
+            if (u.get("model") or "").strip():
+                row_data["model"] = u["model"].strip()
             if (u.get("make_model") or "").strip():
                 row_data["make_model"] = u["make_model"].strip()
             if (u.get("serial_number") or "").strip():
@@ -1527,15 +1741,26 @@ def _apply_create_asset(db, data, owner):
                 row_data["condition"] = u["condition"].strip()
             created_ids.append(_apply_create_asset(db, row_data, owner))
         return created_ids[0]
+    norm = dict(data)
+    mk = (norm.get("make") or "").strip()
+    md = (norm.get("model") or "").strip()
+    if mk or md:
+        norm["make"] = mk
+        norm["model"] = md
+        norm["make_model"] = f"{mk} {md}".strip()
+    elif (norm.get("make_model") or "").strip():
+        parts = norm["make_model"].strip().split(None, 1)
+        norm["make"] = parts[0]
+        norm["model"] = parts[1] if len(parts) > 1 else ""
     fields = [
-        "asset_id", "category", "item_description", "make_model", "serial_number",
+        "asset_id", "category", "item_description", "make", "model", "make_model", "serial_number",
         "quantity", "condition", "status", "site", "location", "storage_id", "assigned_to",
         "ticket_ref", "purchase_date", "warranty_end", "amc_vendor", "last_verified", "verified_by",
         "issued_date", "expected_return", "standby_purpose", "cost",
         "scrap_date", "scrap_reason", "approved_by", "disposal_method", "disposal_status", "remarks",
     ]
-    vals = [data.get(f, "" if f != "quantity" else 1) for f in fields]
-    vals[5] = _fmt_int(vals[5], 1)
+    vals = [norm.get(f, "" if f != "quantity" else 1) for f in fields]
+    vals[7] = _fmt_int(vals[7], 1)
     cur = db.execute(f"INSERT INTO assets ({', '.join(fields)}, created_by, updated_at) VALUES ({', '.join(['?']*len(fields))}, ?, ?)", vals + [owner, now_iso])
     return cur.lastrowid
 
@@ -1545,13 +1770,23 @@ def _apply_update_asset(db, item_id, data):
     now_iso = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     today_str = datetime.date.today().strftime("%Y-%m-%d")
     fields = [
-        "asset_id", "category", "item_description", "make_model", "serial_number",
+        "asset_id", "category", "item_description", "make", "model", "make_model", "serial_number",
         "quantity", "condition", "status", "site", "location", "storage_id", "assigned_to",
         "ticket_ref", "purchase_date", "warranty_end", "amc_vendor", "last_verified", "verified_by",
         "issued_date", "expected_return", "standby_purpose", "cost",
         "scrap_date", "scrap_reason", "approved_by", "disposal_method", "disposal_status", "remarks",
     ]
     merged = {f: data.get(f, old.get(f)) for f in fields}
+    if "make" in data or "model" in data:
+        mk = (merged.get("make") or "").strip()
+        md = (merged.get("model") or "").strip()
+        merged["make"] = mk
+        merged["model"] = md
+        merged["make_model"] = f"{mk} {md}".strip()
+    elif "make_model" in data and (merged.get("make_model") or "").strip():
+        parts = merged["make_model"].strip().split(None, 1)
+        merged["make"] = parts[0]
+        merged["model"] = parts[1] if len(parts) > 1 else ""
     if merged.get("status") == "Scrap":
         merged["condition"] = "Scrap"
         if not (merged.get("scrap_date") or "").strip():
@@ -1568,7 +1803,7 @@ def _apply_update_asset(db, item_id, data):
             except RuntimeError:
                 merged["approved_by"] = "Admin"
     vals = [merged[f] for f in fields]
-    vals[5] = _fmt_int(vals[5], 1)
+    vals[7] = _fmt_int(vals[7], 1)
     db.execute(f"UPDATE assets SET {', '.join(f'{f} = ?' for f in fields)}, audit_pending = 1, updated_at = ? WHERE id = ?", vals + [now_iso, item_id])
 
 
@@ -2258,40 +2493,70 @@ def _set_w_tc_text(dom, tc, value):
     p.appendChild(r)
 
 
+def _replace_placeholders_in_xml(xml_bytes, placeholders):
+    from xml.dom import minidom
+
+    dom = minidom.parseString(xml_bytes)
+    matched_any = False
+    for p in dom.getElementsByTagName("w:p"):
+        t_nodes = [t for t in p.getElementsByTagName("w:t") if t.firstChild and t.firstChild.nodeValue is not None]
+        if not t_nodes:
+            continue
+        combined = "".join(t.firstChild.nodeValue for t in t_nodes)
+        if "{{" not in combined:
+            continue
+        updated = combined
+        for k, v in placeholders.items():
+            if k in updated:
+                updated = updated.replace(k, v or "")
+        if updated != combined:
+            matched_any = True
+            t_nodes[0].setAttribute("xml:space", "preserve")
+            t_nodes[0].firstChild.nodeValue = updated
+            for extra in t_nodes[1:]:
+                extra.firstChild.nodeValue = ""
+    return dom, matched_any
+
+
 def _fill_docx_template(src_docx, dst_docx, fields):
     import zipfile
     from xml.dom import minidom
 
+    placeholders = {
+        "{{employee_name}}": fields.get("employee_name", ""),
+        "{{assigned_to}}": fields.get("employee_name", ""),
+        "{{department}}": fields.get("department", ""),
+        "{{job_title}}": fields.get("job_title", ""),
+        "{{manager}}": fields.get("manager", ""),
+        "{{device_details}}": fields.get("device_details", ""),
+        "{{make}}": fields.get("make", ""),
+        "{{model}}": fields.get("model", ""),
+        "{{make_model}}": fields.get("make_model", ""),
+        "{{category}}": fields.get("category", ""),
+        "{{item_description}}": fields.get("item_description", ""),
+        "{{serial_number}}": fields.get("serial_tag", ""),
+        "{{serial_tag}}": fields.get("serial_tag", ""),
+        "{{asset_id}}": fields.get("asset_id", ""),
+        "{{site}}": fields.get("site", ""),
+        "{{location}}": fields.get("location", ""),
+        "{{issue_date}}": fields.get("issue_dt", ""),
+        "{{issue_dt}}": fields.get("issue_dt", ""),
+        "{{return_date}}": fields.get("ret_dt", ""),
+        "{{ret_dt}}": fields.get("ret_dt", ""),
+        "{{remarks}}": fields.get("remarks", ""),
+        "{{it_rep}}": fields.get("it_rep", ""),
+        "{{date}}": fields.get("today_fmt", ""),
+        "{{today}}": fields.get("today_fmt", ""),
+        "{{emp_signed_date}}": fields.get("emp_signed_date", ""),
+        "{{it_signed_date}}": fields.get("it_signed_date", ""),
+    }
+
     with zipfile.ZipFile(src_docx, "r") as zin:
         doc_xml = zin.read("word/document.xml")
-        dom = minidom.parseString(doc_xml)
+        dom, has_placeholders = _replace_placeholders_in_xml(doc_xml, placeholders)
 
-        # 1. Replace any {{placeholder}} tokens if present
-        placeholders = {
-            "{{employee_name}}": fields["employee_name"],
-            "{{department}}": fields["department"],
-            "{{job_title}}": fields["job_title"],
-            "{{manager}}": fields["manager"],
-            "{{device_details}}": fields["device_details"],
-            "{{serial_number}}": fields["serial_tag"],
-            "{{asset_id}}": fields["asset_id"],
-            "{{issue_date}}": fields["issue_dt"],
-            "{{return_date}}": fields["ret_dt"],
-            "{{remarks}}": fields["remarks"],
-            "{{it_rep}}": fields["it_rep"],
-            "{{date}}": fields["today_fmt"],
-        }
-        has_placeholders = any(k in doc_xml.decode("utf-8", errors="ignore") for k in placeholders)
-        if has_placeholders:
-            for t in dom.getElementsByTagName("w:t"):
-                if t.firstChild and t.firstChild.nodeValue:
-                    txt = t.firstChild.nodeValue
-                    for k, v in placeholders.items():
-                        if k in txt:
-                            txt = txt.replace(k, v or "")
-                    t.firstChild.nodeValue = txt
-        else:
-            # 2. Fill standard 3-table Allotment Form layout directly
+        if not has_placeholders:
+            # Fill standard 3-table Allotment Form layout directly
             tables = dom.getElementsByTagName("w:tbl")
             if len(tables) >= 1:
                 t0_rows = [n for n in tables[0].childNodes if n.nodeName == "w:tr"]
@@ -2338,6 +2603,9 @@ def _fill_docx_template(src_docx, dst_docx, fields):
             for item in zin.infolist():
                 if item.filename == "word/document.xml":
                     zout.writestr(item, new_xml)
+                elif item.filename.startswith(("word/header", "word/footer")) and item.filename.endswith(".xml"):
+                    hf_dom, _ = _replace_placeholders_in_xml(zin.read(item.filename), placeholders)
+                    zout.writestr(item, hf_dom.toxml(encoding="utf-8"))
                 else:
                     zout.writestr(item, zin.read(item.filename))
 
@@ -2357,55 +2625,319 @@ def _decode_b64_png(b64_str, out_path):
         return None
 
 
+def _make_anchor_sig_drawing(rid, doc_pr_id, name_lbl, h_align="left", v_offset=-110000, cx=1188720, cy=280000):
+    """Build a floating OOXML DrawingML anchor positioned above the signature underline."""
+    from xml.dom import minidom
+    xml_frag = (
+        f'<w:drawing xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+        f'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" '
+        f'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+        f'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" '
+        f'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        f'<wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" '
+        f'relativeHeight="{251658240 + doc_pr_id}" behindDoc="1" locked="0" layoutInCell="1" allowOverlap="1">'
+        f'<wp:simplePos x="0" y="0"/>'
+        f'<wp:positionH relativeFrom="column"><wp:align>{h_align}</wp:align></wp:positionH>'
+        f'<wp:positionV relativeFrom="paragraph"><wp:posOffset>{v_offset}</wp:posOffset></wp:positionV>'
+        f'<wp:extent cx="{cx}" cy="{cy}"/>'
+        f'<wp:effectExtent l="0" t="0" r="0" b="0"/>'
+        f'<wp:wrapNone/>'
+        f'<wp:docPr id="{doc_pr_id}" name="{name_lbl}"/>'
+        f'<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>'
+        f'<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+        f'<pic:pic>'
+        f'<pic:nvPicPr><pic:cNvPr id="{doc_pr_id}" name="{name_lbl}"/><pic:cNvPicPr/></pic:nvPicPr>'
+        f'<pic:blipFill><a:blip r:embed="{rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
+        f'<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm>'
+        f'<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>'
+        f'</pic:pic>'
+        f'</a:graphicData></a:graphic>'
+        f'</wp:anchor></w:drawing>'
+    )
+    return minidom.parseString(xml_frag).documentElement
+
+
+def _inject_sigs_into_docx(docx_path, emp_sig_png=None, it_sig_png=None, audit_stamp=""):
+    import zipfile
+    from xml.dom import minidom
+
+    if not emp_sig_png and not it_sig_png and not audit_stamp:
+        return
+    tmp_out = docx_path + ".sig.docx"
+    extra_media = {}
+    extra_rels = []
+
+    with zipfile.ZipFile(docx_path, "r") as zin:
+        doc_dom = minidom.parseString(zin.read("word/document.xml"))
+        rels_path = "word/_rels/document.xml.rels"
+        rels_dom = minidom.parseString(zin.read(rels_path)) if rels_path in zin.namelist() else None
+        ct_dom = minidom.parseString(zin.read("[Content_Types].xml"))
+
+        def _normalize_sig_row_paragraph(p_el, left_text, right_text, space_before=None, space_after=None, keep_next=False):
+            """Rebuild a signature-block paragraph with a single right-aligned tab stop at 9639 twips."""
+            ppr_list = [c for c in p_el.childNodes if c.nodeType == c.ELEMENT_NODE and c.nodeName == "w:pPr"]
+            if ppr_list:
+                ppr = ppr_list[0]
+            else:
+                ppr = doc_dom.createElement("w:pPr")
+                p_el.insertBefore(ppr, p_el.firstChild)
+            for tag in ("w:tabs", "w:ind", "w:keepNext", "w:spacing"):
+                if tag == "w:spacing" and space_before is None and space_after is None:
+                    continue
+                for old in [c for c in list(ppr.childNodes) if getattr(c, "nodeName", None) == tag]:
+                    ppr.removeChild(old)
+            tabs = doc_dom.createElement("w:tabs")
+            tab = doc_dom.createElement("w:tab")
+            tab.setAttribute("w:val", "right")
+            tab.setAttribute("w:pos", "9639")
+            tabs.appendChild(tab)
+            ppr.appendChild(tabs)
+            if keep_next:
+                ppr.appendChild(doc_dom.createElement("w:keepNext"))
+            if space_before is not None or space_after is not None:
+                sp = doc_dom.createElement("w:spacing")
+                if space_before is not None:
+                    sp.setAttribute("w:before", str(space_before))
+                if space_after is not None:
+                    sp.setAttribute("w:after", str(space_after))
+                ppr.appendChild(sp)
+
+            sample_rpr = None
+            for ch in list(p_el.childNodes):
+                if getattr(ch, "nodeName", None) == "w:r":
+                    if sample_rpr is None:
+                        rprs = [rc for rc in ch.childNodes if getattr(rc, "nodeName", None) == "w:rPr"]
+                        if rprs:
+                            sample_rpr = rprs[0].cloneNode(True)
+                    p_el.removeChild(ch)
+
+            def _make_txt_run(txt):
+                r_el = doc_dom.createElement("w:r")
+                if sample_rpr is not None:
+                    r_el.appendChild(sample_rpr.cloneNode(True))
+                t_el = doc_dom.createElement("w:t")
+                t_el.setAttribute("xml:space", "preserve")
+                t_el.appendChild(doc_dom.createTextNode(txt))
+                r_el.appendChild(t_el)
+                return r_el
+
+            r_tab = doc_dom.createElement("w:r")
+            if sample_rpr is not None:
+                r_tab.appendChild(sample_rpr.cloneNode(True))
+            r_tab.appendChild(doc_dom.createElement("w:tab"))
+
+            p_el.appendChild(_make_txt_run(left_text))
+            p_el.appendChild(r_tab)
+            p_el.appendChild(_make_txt_run(right_text))
+
+        # Normalize the 3 signature-block paragraphs so LibreOffice never wraps tabs or breaks labels
+        sig_underline_p = None
+        for p_el in doc_dom.getElementsByTagName("w:p"):
+            p_txt = "".join((t.firstChild.nodeValue or "") for t in p_el.getElementsByTagName("w:t") if t.firstChild)
+            if "______________________" in p_txt and "________________________" in p_txt:
+                _normalize_sig_row_paragraph(p_el, "______________________", "________________________", space_before="360", space_after="20", keep_next=True)
+                sig_underline_p = p_el
+            elif "Employee Signature" in p_txt and "Signature of IT" in p_txt:
+                _normalize_sig_row_paragraph(p_el, "Employee Signature", "Signature of IT Representative", space_before="0", space_after="60", keep_next=True)
+            elif p_txt.count("Date:") >= 2:
+                idx2 = p_txt.find("Date:", p_txt.find("Date:") + 5)
+                if idx2 > 0:
+                    _normalize_sig_row_paragraph(p_el, p_txt[:idx2].strip(), p_txt[idx2:].strip())
+
+        def add_sig_image(png_path, media_name, marker_list, doc_pr_id, h_align="left"):
+            if not png_path or not os.path.exists(png_path):
+                return
+            with open(png_path, "rb") as pf:
+                extra_media[f"word/media/{media_name}"] = pf.read()
+            rid = f"rIdSig{doc_pr_id}"
+            extra_rels.append((rid, f"media/{media_name}"))
+            drawing_el = doc_dom.importNode(_make_anchor_sig_drawing(rid, doc_pr_id, media_name, h_align=h_align), deep=True)
+            # First check explicit {{placeholder}} markers if template has custom tags
+            for t in doc_dom.getElementsByTagName("w:t"):
+                if t.firstChild and t.firstChild.nodeValue:
+                    for mk in marker_list:
+                        if mk.startswith("{{") and mk in t.firstChild.nodeValue:
+                            t.firstChild.nodeValue = t.firstChild.nodeValue.replace(mk, "")
+                            run = t.parentNode
+                            if run and run.nodeName == "w:r":
+                                run.insertBefore(drawing_el, t)
+                                return
+            # Attach floating anchor to the normalized underline paragraph so no line height/tabs shift
+            if sig_underline_p is not None:
+                r = doc_dom.createElement("w:r")
+                r.appendChild(drawing_el)
+                sig_underline_p.appendChild(r)
+                return
+            for t in doc_dom.getElementsByTagName("w:t"):
+                if t.firstChild and t.firstChild.nodeValue and any(mk in t.firstChild.nodeValue for mk in marker_list):
+                    run = t.parentNode
+                    if run and run.nodeName == "w:r":
+                        run.insertBefore(drawing_el, t)
+                        return
+            # Fallback: append signature drawing at end of body if no underline marker matched
+            body = doc_dom.getElementsByTagName("w:body")[0]
+            p = doc_dom.createElement("w:p")
+            r = doc_dom.createElement("w:r")
+            r.appendChild(drawing_el)
+            p.appendChild(r)
+            sect = body.getElementsByTagName("w:sectPr")
+            if sect:
+                body.insertBefore(p, sect[0])
+            else:
+                body.appendChild(p)
+
+        add_sig_image(emp_sig_png, "sig_emp_901.png", ["{{employee_signature}}", "______________________"], 901, h_align="left")
+        add_sig_image(it_sig_png, "sig_it_902.png", ["{{it_signature}}", "________________________"], 902, h_align="right")
+
+        if audit_stamp:
+            body = doc_dom.getElementsByTagName("w:body")[0]
+            p = doc_dom.createElement("w:p")
+            r = doc_dom.createElement("w:r")
+            rpr = doc_dom.createElement("w:rPr")
+            sz = doc_dom.createElement("w:sz")
+            sz.setAttribute("w:val", "16")
+            col = doc_dom.createElement("w:color")
+            col.setAttribute("w:val", "64748B")
+            rpr.appendChild(sz)
+            rpr.appendChild(col)
+            t = doc_dom.createElement("w:t")
+            t.setAttribute("xml:space", "preserve")
+            t.appendChild(doc_dom.createTextNode(audit_stamp))
+            r.appendChild(rpr)
+            r.appendChild(t)
+            p.appendChild(r)
+            sect = body.getElementsByTagName("w:sectPr")
+            if sect:
+                body.insertBefore(p, sect[0])
+            else:
+                body.appendChild(p)
+
+        if rels_dom and extra_rels:
+            root_rel = rels_dom.documentElement
+            for rid, tgt in extra_rels:
+                rel = rels_dom.createElement("Relationship")
+                rel.setAttribute("Id", rid)
+                rel.setAttribute("Type", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image")
+                rel.setAttribute("Target", tgt)
+                root_rel.appendChild(rel)
+
+        # Ensure png content type exists
+        if extra_media:
+            has_png = any(el.getAttribute("Extension").lower() == "png" for el in ct_dom.getElementsByTagName("Default"))
+            if not has_png:
+                d_el = ct_dom.createElement("Default")
+                d_el.setAttribute("Extension", "png")
+                d_el.setAttribute("ContentType", "image/png")
+                ct_dom.documentElement.appendChild(d_el)
+
+        with zipfile.ZipFile(tmp_out, "w", zipfile.ZIP_DEFLATED) as zout:
+            for item in zin.infolist():
+                if item.filename == "word/document.xml":
+                    zout.writestr(item, doc_dom.toxml(encoding="utf-8"))
+                elif rels_dom and item.filename == rels_path:
+                    zout.writestr(item, rels_dom.toxml(encoding="utf-8"))
+                elif item.filename == "[Content_Types].xml":
+                    zout.writestr(item, ct_dom.toxml(encoding="utf-8"))
+                else:
+                    zout.writestr(item, zin.read(item.filename))
+            for mpath, mbytes in extra_media.items():
+                zout.writestr(mpath, mbytes)
+
+    shutil.move(tmp_out, docx_path)
+
+
 def _convert_docx_to_pdf(docx_path, pdf_path, emp_sig_png=None, it_sig_png=None, audit_stamp=""):
     import subprocess
-    sig_ps = ""
-    if emp_sig_png:
-        sig_ps += (
-            "$r1 = $doc.Content; "
-            "if ($r1.Find.Execute('______________________')) { "
-            "$r1.Collapse(1); "
-            f"$s1 = $r1.InlineShapes.AddPicture('{emp_sig_png}', $false, $true, $r1); "
-            "$s1.LockAspectRatio = -1; $s1.Height = 26; "
-            "}; "
-        )
-    if it_sig_png:
-        sig_ps += (
-            "$r2 = $doc.Content; "
-            "if ($r2.Find.Execute('________________________')) { "
-            "$r2.Collapse(1); "
-            f"$s2 = $r2.InlineShapes.AddPicture('{it_sig_png}', $false, $true, $r2); "
-            "$s2.LockAspectRatio = -1; $s2.Height = 26; "
-            "}; "
-        )
-    if audit_stamp:
-        safe_stamp = audit_stamp.replace("'", "''")
-        sig_ps += (
-            "$endRng = $doc.Content; $endRng.Collapse(0); "
-            f"$endRng.InsertAfter(\"`n{safe_stamp}\"); "
-            "$endRng.Font.Size = 8; $endRng.Font.Color = 6579300; "
-        )
-    ps_script = (
-        "$ErrorActionPreference = 'Stop'; "
-        "$word = $null; $doc = $null; "
-        "try { "
-        "$word = New-Object -ComObject Word.Application; "
-        "$word.Visible = $false; "
-        "$word.DisplayAlerts = 0; "
-        f"$doc = $word.Documents.Open('{docx_path}'); "
-        + sig_ps +
-        f"$doc.ExportAsFixedFormat('{pdf_path}', 17); "
-        "} finally { "
-        "if ($doc -ne $null) { try { $doc.Close() } catch {} }; "
-        "if ($word -ne $null) { try { $word.Quit() } catch {} }; "
-        "}"
+    import sys
+
+    soffice_bin = shutil.which("soffice") or shutil.which("libreoffice")
+    if sys.platform == "win32":
+        try:
+            sig_ps = ""
+            if emp_sig_png:
+                sig_ps += (
+                    "$r1 = $doc.Content; "
+                    "if ($r1.Find.Execute('______________________')) { "
+                    "$r1.Collapse(1); "
+                    f"$s1 = $r1.InlineShapes.AddPicture('{emp_sig_png}', $false, $true, $r1); "
+                    "$s1.LockAspectRatio = -1; $s1.Height = 26; "
+                    "}; "
+                )
+            if it_sig_png:
+                sig_ps += (
+                    "$r2 = $doc.Content; "
+                    "if ($r2.Find.Execute('________________________')) { "
+                    "$r2.Collapse(1); "
+                    f"$s2 = $r2.InlineShapes.AddPicture('{it_sig_png}', $false, $true, $r2); "
+                    "$s2.LockAspectRatio = -1; $s2.Height = 26; "
+                    "}; "
+                )
+            if audit_stamp:
+                safe_stamp = audit_stamp.replace("'", "''")
+                sig_ps += (
+                    "$endRng = $doc.Content; $endRng.Collapse(0); "
+                    f"$endRng.InsertAfter(\"`n{safe_stamp}\"); "
+                    "$endRng.Font.Size = 8; $endRng.Font.Color = 6579300; "
+                )
+            ps_script = (
+                "$ErrorActionPreference = 'Stop'; "
+                "$word = $null; $doc = $null; "
+                "try { "
+                "$word = New-Object -ComObject Word.Application; "
+                "$word.Visible = $false; "
+                "$word.DisplayAlerts = 0; "
+                f"$doc = $word.Documents.Open('{docx_path}'); "
+                + sig_ps +
+                f"$doc.ExportAsFixedFormat('{pdf_path}', 17); "
+                "} finally { "
+                "if ($doc -ne $null) { try { $doc.Close() } catch {} }; "
+                "if ($word -ne $null) { try { $word.Quit() } catch {} }; "
+                "}"
+            )
+            subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", ps_script], check=True, timeout=45, capture_output=True)
+            return
+        except Exception:
+            if not soffice_bin:
+                raise
+
+    if not soffice_bin:
+        raise RuntimeError("LibreOffice (soffice) is not installed for DOCX-to-PDF conversion")
+
+    _inject_sigs_into_docx(docx_path, emp_sig_png=emp_sig_png, it_sig_png=it_sig_png, audit_stamp=audit_stamp)
+    out_dir = os.path.dirname(pdf_path)
+    lo_prof = os.path.join(out_dir, "_lo_prof")
+    os.makedirs(lo_prof, exist_ok=True)
+    subprocess.run(
+        [
+            soffice_bin,
+            "--headless",
+            "--norestore",
+            "--nofirststartwizard",
+            f"-env:UserInstallation=file://{lo_prof}",
+            "--convert-to",
+            "pdf",
+            "--outdir",
+            out_dir,
+            docx_path,
+        ],
+        check=True,
+        timeout=45,
+        capture_output=True,
     )
-    subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", ps_script], check=True, timeout=45, capture_output=True)
+    converted_pdf = os.path.join(out_dir, os.path.splitext(os.path.basename(docx_path))[0] + ".pdf")
+    if converted_pdf != pdf_path and os.path.exists(converted_pdf):
+        shutil.move(converted_pdf, pdf_path)
+    if not os.path.exists(pdf_path):
+        raise RuntimeError("LibreOffice did not produce output PDF")
 
 
 @app.route("/allotment-form/<int:item_id>", methods=["GET"])
 @require_login
 def render_allotment_form(item_id):
+    return _render_allotment_pdf_for_asset(item_id)
+
+
+def _render_allotment_pdf_for_asset(item_id):
     from fpdf import FPDF
     import tempfile
 
@@ -2460,8 +2992,15 @@ def render_allotment_form(item_id):
                     "job_title": a.get("job_title") or "",
                     "manager": a.get("manager_name") or "",
                     "device_details": full_device,
+                    "make": a.get("make") or "",
+                    "model": a.get("model") or "",
+                    "make_model": a.get("make_model") or "",
+                    "category": a.get("category") or "",
+                    "item_description": a.get("item_description") or "",
                     "serial_tag": serial_tag,
                     "asset_id": a.get("asset_id") or "",
+                    "site": a.get("site") or "",
+                    "location": a.get("location") or "",
                     "issue_dt": issue_dt,
                     "ret_dt": ret_dt,
                     "remarks": remarks,
@@ -2771,7 +3310,7 @@ def maintenance_item(mid):
 
 
 @app.route("/api/backups", methods=["GET", "POST"])
-@require_perm("settings", "read")
+@require_admin
 def backups_collection():
     os.makedirs(BACKUP_DIR, exist_ok=True)
     if request.method == "GET":
@@ -2802,7 +3341,7 @@ def backups_collection():
 
 
 @app.route("/api/backups/download/<path:filename>", methods=["GET"])
-@require_perm("settings", "read")
+@require_admin
 def download_specific_backup(filename):
     safe_fn = secure_filename(filename)
     fp = os.path.join(BACKUP_DIR, safe_fn)
@@ -2812,7 +3351,7 @@ def download_specific_backup(filename):
 
 
 @app.route("/api/backups/restore", methods=["POST"])
-@require_perm("settings", "write")
+@require_admin
 def restore_backup():
     os.makedirs(BACKUP_DIR, exist_ok=True)
     import tempfile
@@ -2866,7 +3405,7 @@ def restore_backup():
 
 
 @app.route("/api/settings/notifications", methods=["GET", "POST"])
-@require_perm("settings", "read")
+@require_admin
 def notification_settings():
     db = get_db()
     keys = ["alert_smtp_host", "alert_smtp_port", "alert_smtp_user", "alert_smtp_pass", "alert_email_to", "alert_teams_webhook"]
@@ -2886,7 +3425,7 @@ def notification_settings():
 
 
 @app.route("/api/alerts/dispatch", methods=["POST"])
-@require_perm("settings", "write")
+@require_admin
 def dispatch_alerts():
     import smtplib
     import urllib.request
@@ -3037,8 +3576,18 @@ def create_asset_sign_link(item_id):
     return jsonify({"ok": True, "token": tok, "url": f"/sign-allotment/{tok}"})
 
 
+@app.route("/sign-allotment/<token>/pdf", methods=["GET"])
+def public_sign_allotment_pdf(token):
+    db = get_db()
+    row = db.execute("SELECT id FROM assets WHERE sign_token = ?", (token,)).fetchone()
+    if not row:
+        return "Invalid or expired signing link.", 404
+    return _render_allotment_pdf_for_asset(row["id"])
+
+
 @app.route("/sign-allotment/<token>", methods=["GET", "POST"])
 def public_sign_allotment(token):
+    import html as _html
     db = get_db()
     row = db.execute("SELECT * FROM assets WHERE sign_token = ?", (token,)).fetchone()
     if not row:
@@ -3059,55 +3608,135 @@ def public_sign_allotment(token):
         db.commit()
         return jsonify({"ok": True, "signed_at": today_fmt, "sign_ref": sref})
     already = bool(a.get("employee_signature_b64"))
+    emp_name_esc = _html.escape(a.get("assigned_to") or "Employee")
+    aid_esc = _html.escape(a["asset_id"])
+    dept_esc = _html.escape(a.get("department") or "—")
+    dev_esc = _html.escape(((a.get("make_model") or "") + " " + (a.get("item_description") or "")).strip() or "—")
+    ser_esc = _html.escape(a.get("serial_number") or "—")
+    iss_esc = _html.escape(a.get("issued_date") or "—")
+    tok_esc = _html.escape(token)
     return f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sign IT Asset Allotment Form - {a['asset_id']}</title>
-<style>body{{font-family:'Segoe UI',system-ui,sans-serif;background:#F4F7FB;margin:0;padding:24px;color:#0F172A}}
-.card{{max-width:560px;margin:0 auto;background:#fff;border:1px solid #E2E8F0;border-radius:14px;padding:24px;box-shadow:0 10px 30px rgba(15,23,42,.08)}}
-.grid{{display:grid;grid-template-columns:1fr 1fr;gap:8px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:12px;font-size:13px;margin:12px 0}}
-canvas{{border:1.5px dashed #94A3B8;border-radius:10px;width:100%;height:170px;touch-action:none;background:#fff;cursor:crosshair}}
-.btn{{padding:9px 16px;border-radius:8px;border:1px solid #CBD5E1;font-weight:600;cursor:pointer;font-size:13px}}
-.btn-p{{background:#2563EB;color:#fff;border-color:#2563EB}}</style></head><body>
-<div class="card">
-  <h2 style="margin:0 0 6px;">IT Asset Allotment Acknowledgement</h2>
-  <div style="font-size:13px;color:#64748B;">Please verify your assigned asset details and sign below.</div>
-  <div class="grid">
-    <div><strong>Employee:</strong> {a.get('assigned_to') or '—'}</div>
-    <div><strong>Department:</strong> {a.get('department') or '—'}</div>
-    <div><strong>Asset ID:</strong> {a['asset_id']}</div>
-    <div><strong>Device:</strong> {(a.get('make_model') or '') + ' ' + (a.get('item_description') or '')}</div>
-    <div><strong>Serial No.:</strong> {a.get('serial_number') or '—'}</div>
-    <div><strong>Issue Date:</strong> {a.get('issued_date') or '—'}</div>
+<title>E-Sign IT Asset Allotment Form - {aid_esc}</title>
+<style>
+*{{box-sizing:border-box}}
+body{{font-family:'Segoe UI',system-ui,sans-serif;background:#F1F5F9;margin:0;padding:20px;color:#0F172A}}
+.wrap{{max-width:1040px;margin:0 auto;display:grid;grid-template-columns:1.25fr 1fr;gap:18px;align-items:start}}
+@media(max-width:860px){{.wrap{{grid-template-columns:1fr}}}}
+.card{{background:#fff;border:1px solid #E2E8F0;border-radius:14px;padding:20px;box-shadow:0 10px 28px rgba(15,23,42,.07)}}
+.grid{{display:grid;grid-template-columns:1fr 1fr;gap:8px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:10px 12px;font-size:12.5px;margin:10px 0 14px}}
+iframe{{width:100%;height:560px;border:1px solid #CBD5E1;border-radius:10px;background:#fff}}
+.tabs{{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:#F1F5F9;padding:4px;border-radius:10px;margin-bottom:12px}}
+.tab{{border:none;background:transparent;padding:8px;border-radius:7px;font-weight:700;font-size:12.5px;color:#64748B;cursor:pointer}}
+.tab.active{{background:#fff;color:#0F172A;box-shadow:0 2px 6px rgba(15,23,42,.08)}}
+.pills{{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}}
+.pill{{padding:5px 10px;border-radius:999px;border:1px solid #E2E8F0;background:#fff;font-size:11.5px;font-weight:600;color:#64748B;cursor:pointer}}
+.pill.active{{border-color:#2563EB;background:#EFF6FF;color:#1D4ED8}}
+.inp{{width:100%;padding:9px 11px;border:1px solid #CBD5E1;border-radius:9px;font-size:13.5px;margin-bottom:10px}}
+canvas{{border:1.5px dashed #94A3B8;border-radius:10px;width:100%;touch-action:none;background:#fff}}
+#sig-pad{{height:150px;cursor:crosshair}}
+#typed-canvas{{height:112px}}
+.btn{{padding:9px 16px;border-radius:9px;border:1px solid #CBD5E1;font-weight:600;cursor:pointer;font-size:13px;background:#fff}}
+.btn-p{{background:#2563EB;color:#fff;border-color:#2563EB}}
+.hidden{{display:none}}
+</style></head><body>
+<div class="wrap">
+  <div class="card">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+      <div>
+        <div style="font-weight:800;font-size:15px;">Live Allotment Form PDF — {aid_esc}</div>
+        <div style="font-size:12px;color:#64748B;">Review the document before applying your e-signature.</div>
+      </div>
+      <a href="/sign-allotment/{tok_esc}/pdf" target="_blank" class="btn" style="text-decoration:none;">Open Full PDF</a>
+    </div>
+    <iframe id="pdf-frame" src="/sign-allotment/{tok_esc}/pdf#toolbar=0&view=FitH" title="Allotment Form PDF"></iframe>
   </div>
-  {'<div style="padding:10px;background:#D1FAE5;color:#047857;border-radius:8px;font-size:13px;font-weight:600;margin-bottom:12px;">Already signed on ' + (a.get('employee_signed_at') or '') + '. You may re-sign below if needed.</div>' if already else ''}
-  <label style="font-size:12.5px;font-weight:700;display:block;margin-bottom:6px;">Draw Employee Signature:</label>
-  <canvas id="sig-pad" width="500" height="170"></canvas>
-  <div style="display:flex;justify-content:space-between;margin-top:12px;">
-    <button class="btn" onclick="clearPad()">Clear</button>
-    <button class="btn btn-p" onclick="submitSig()">Submit Signature</button>
+  <div class="card">
+    <h2 style="margin:0 0 4px;font-size:18px;">E-Sign Asset Allotment</h2>
+    <div style="font-size:12.5px;color:#64748B;">Verify details and apply your electronic signature onto the PDF.</div>
+    <div class="grid">
+      <div><strong>Employee:</strong> {emp_name_esc}</div>
+      <div><strong>Department:</strong> {dept_esc}</div>
+      <div><strong>Asset ID:</strong> {aid_esc}</div>
+      <div><strong>Device:</strong> {dev_esc}</div>
+      <div><strong>Serial No.:</strong> {ser_esc}</div>
+      <div><strong>Issue Date:</strong> {iss_esc}</div>
+    </div>
+    {'<div id="signed-banner" style="padding:10px;background:#D1FAE5;color:#047857;border-radius:8px;font-size:12.5px;font-weight:600;margin-bottom:12px;">Signed on ' + _html.escape(a.get('employee_signed_at') or '') + ' (' + _html.escape(a.get('employee_sign_ref') or '') + '). You may update below if needed.</div>' if already else '<div id="signed-banner" class="hidden" style="padding:10px;background:#D1FAE5;color:#047857;border-radius:8px;font-size:12.5px;font-weight:600;margin-bottom:12px;"></div>'}
+    <div class="tabs">
+      <button type="button" class="tab active" id="tab-type" onclick="setTab('type')">Type E-Sign</button>
+      <button type="button" class="tab" id="tab-draw" onclick="setTab('draw')">Draw Signature</button>
+    </div>
+    <div id="panel-type">
+      <label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px;">Full Name on Signature</label>
+      <input class="inp" id="typed-name" type="text" value="{emp_name_esc}" oninput="renderTyped()" />
+      <div class="pills">
+        <button type="button" class="pill active" onclick="setStyle('script',this)">Classic Script</button>
+        <button type="button" class="pill" onclick="setStyle('clean',this)">Executive Sans</button>
+        <button type="button" class="pill" onclick="setStyle('stamp',this)">Verified Stamp</button>
+      </div>
+      <canvas id="typed-canvas" width="440" height="120"></canvas>
+    </div>
+    <div id="panel-draw" class="hidden">
+      <canvas id="sig-pad" width="460" height="150"></canvas>
+      <div style="margin-top:8px;"><button type="button" class="btn" onclick="clearPad()">Clear Pad</button></div>
+    </div>
+    <div style="display:flex;justify-content:flex-end;margin-top:14px;">
+      <button type="button" class="btn btn-p" onclick="submitSig()">Apply E-Sign to PDF</button>
+    </div>
+    <div id="msg" style="margin-top:10px;font-size:12.5px;font-weight:600;"></div>
   </div>
-  <div id="msg" style="margin-top:12px;font-size:13px;font-weight:600;"></div>
 </div>
 <script>
+let mode='type',style='script';
+const tc=document.getElementById('typed-canvas'),tctx=tc.getContext('2d');
 const c=document.getElementById('sig-pad'),ctx=c.getContext('2d');let draw=false,hasInk=false;
 ctx.lineWidth=2.4;ctx.lineCap='round';ctx.strokeStyle='#0F172A';
 function pos(e){{const r=c.getBoundingClientRect();const p=e.touches?e.touches[0]:e;return{{x:(p.clientX-r.left)*(c.width/r.width),y:(p.clientY-r.top)*(c.height/r.height)}};}}
 c.onmousedown=c.ontouchstart=e=>{{e.preventDefault();draw=true;hasInk=true;const p=pos(e);ctx.beginPath();ctx.moveTo(p.x,p.y);}};
 c.onmousemove=c.ontouchmove=e=>{{if(!draw)return;e.preventDefault();const p=pos(e);ctx.lineTo(p.x,p.y);ctx.stroke();}};
 window.onmouseup=window.ontouchend=()=>{{draw=false;}};
-function clearPad(){{ctx.clearRect(0,0,c.width,c.height);hasInk=false;}}
-async function submitSig(){{if(!hasInk)return alert('Please draw your signature.');
-const r=await fetch(location.pathname,{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{signature_b64:c.toDataURL('image/png')}})}});
-const d=await r.json();if(!r.ok)return alert(d.error||'Failed');
-document.getElementById('msg').style.color='#047857';document.getElementById('msg').textContent='Signature saved ('+d.signed_at+'). You can close this window.';}}
+function setTab(t){{mode=t;document.getElementById('tab-type').classList.toggle('active',t==='type');document.getElementById('tab-draw').classList.toggle('active',t==='draw');document.getElementById('panel-type').classList.toggle('hidden',t!=='type');document.getElementById('panel-draw').classList.toggle('hidden',t!=='draw');if(t==='type')renderTyped();}}
+function setStyle(s,el){{style=s;document.querySelectorAll('.pill').forEach(p=>p.classList.remove('active'));el.classList.add('active');renderTyped();}}
+function renderTyped(){{tctx.clearRect(0,0,tc.width,tc.height);const nm=(document.getElementById('typed-name').value||'').trim();if(!nm)return '';tctx.textAlign='center';tctx.textBaseline='middle';const cx=tc.width/2;if(style==='stamp'){{tctx.strokeStyle='#1D4ED8';tctx.lineWidth=2;tctx.strokeRect(18,12,tc.width-36,tc.height-24);tctx.fillStyle='#0F172A';let sz=26;tctx.font=`italic 700 ${{sz}}px Georgia,serif`;while(tctx.measureText(nm).width>tc.width-68&&sz>14){{sz-=2;tctx.font=`italic 700 ${{sz}}px Georgia,serif`;}}tctx.fillText(nm,cx,48);tctx.fillStyle='#2563EB';tctx.font='700 11px sans-serif';tctx.fillText('ELECTRONICALLY SIGNED | '+new Date().toLocaleDateString('en-GB'),cx,86);}}else if(style==='clean'){{tctx.fillStyle='#0F172A';let sz=32;tctx.font=`700 ${{sz}}px sans-serif`;while(tctx.measureText(nm).width>tc.width-40&&sz>16){{sz-=2;tctx.font=`700 ${{sz}}px sans-serif`;}}tctx.fillText(nm,cx,50);tctx.strokeStyle='#64748B';tctx.lineWidth=1.4;tctx.beginPath();tctx.moveTo(64,78);tctx.lineTo(tc.width-64,78);tctx.stroke();tctx.fillStyle='#475569';tctx.font='600 10.5px sans-serif';tctx.fillText('e-Signed '+new Date().toLocaleDateString('en-GB'),cx,95);}}else{{tctx.fillStyle='#0F172A';let sz=44;tctx.font=`italic 600 ${{sz}}px "Brush Script MT","Lucida Handwriting",Georgia,serif`;while(tctx.measureText(nm).width>tc.width-36&&sz>18){{sz-=2;tctx.font=`italic 600 ${{sz}}px "Brush Script MT","Lucida Handwriting",Georgia,serif`;}}tctx.fillText(nm,cx,52);tctx.strokeStyle='#1E293B';tctx.lineWidth=1.6;tctx.beginPath();tctx.moveTo(75,84);tctx.quadraticCurveTo(cx,77,tc.width-75,86);tctx.stroke();}}return tc.toDataURL('image/png');}}
+renderTyped();
+function showMsg(txt,ok){{const m=document.getElementById('msg');m.style.color=ok?'#047857':'#B91C1C';m.textContent=txt;}}
+function clearPad(){{ctx.clearRect(0,0,c.width,c.height);hasInk=false;showMsg('',true);}}
+async function submitSig(){{let b64='';if(mode==='type'){{b64=renderTyped();if(!b64)return showMsg('Please type your full name first.',false);}}else{{if(!hasInk)return showMsg('Please draw your signature first.',false);b64=c.toDataURL('image/png');}}
+const r=await fetch(location.pathname,{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{signature_b64:b64}})}});
+const d=await r.json();if(!r.ok)return showMsg(d.error||'Failed to save signature',false);
+const bn=document.getElementById('signed-banner');bn.classList.remove('hidden');bn.textContent='E-Signed on '+d.signed_at+' ('+d.sign_ref+'). PDF updated on the left.';
+document.getElementById('pdf-frame').src='/sign-allotment/{tok_esc}/pdf?t='+Date.now()+'#toolbar=0&view=FitH';
+showMsg('E-Signature stamped onto Allotment PDF ('+d.sign_ref+').',true);}}
 </script></body></html>"""
 
 
 @app.route("/api/backups/download", methods=["GET"])
-@require_perm("settings", "read")
+@require_admin
 def download_db_backup():
     if not os.path.exists(DB_PATH):
         return jsonify({"error": "Database not found"}), 404
     return send_file(DB_PATH, as_attachment=True, download_name=f"inventory_backup_{datetime.date.today()}.db")
+
+
+@app.route("/api/server/info", methods=["GET"])
+@require_admin
+def get_server_info():
+    import platform
+    db_size_kb = round(os.path.getsize(DB_PATH) / 1024, 1) if os.path.exists(DB_PATH) else 0
+    bak_files = [f for f in os.listdir(BACKUP_DIR) if f.lower().endswith(".db")] if os.path.exists(BACKUP_DIR) else []
+    return jsonify({
+        "app_env": cfg.APP_ENV,
+        "host": cfg.HOST,
+        "port": cfg.PORT,
+        "threads": cfg.THREADS,
+        "debug": cfg.DEBUG,
+        "db_path": DB_PATH,
+        "db_size_kb": db_size_kb,
+        "backup_dir": BACKUP_DIR,
+        "backup_count": len(bak_files),
+        "python_version": platform.python_version(),
+        "server_time": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    })
 
 
 @app.route("/api/assets/template", methods=["GET"])
@@ -3115,8 +3744,8 @@ def download_bulk_template():
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Bulk_Import_Template"
-    ws.append(["Asset ID", "Category", "Item Description", "Make / Model", "Serial Number", "Quantity", "Condition", "Status", "Location", "Storage ID", "Assigned To", "Ticket Ref", "Purchase Date", "Last Verified", "Verified By", "Remarks"])
-    ws.append(["Asset - 101", "Laptop", "Dell Latitude 5440", "Dell 5440", "SN123456", 1, "New", "In Stock", "IT Store", "LOC - 1", "IT Storage", "INC001", "2026-11-27", "2026-11-27", "IT Admin", "Sample row"])
+    ws.append(["Asset ID", "Category", "Item Description", "Make", "Model", "Serial Number", "Quantity", "Condition", "Status", "Site", "Location", "Storage ID", "Assigned To", "Ticket Ref", "Purchase Date", "Last Verified", "Verified By", "Remarks"])
+    ws.append(["AST-BD-LPT-001", "Laptop", "Dell Latitude 5440", "Dell", "Latitude 5440", "SN123456", 1, "New", "In Stock", "Bidadi - Plant", "IT Store", "ST-01", "IT Storage", "INC001", "2026-11-27", "2026-11-27", "IT Admin", "Sample row"])
     buf = io.BytesIO()
     wb.save(buf)
     buf.seek(0)
@@ -3151,19 +3780,27 @@ def bulk_import_assets():
         aid = _fmt_str(r.get("asset id") or r.get("asset_id"))
         if not aid:
             continue
+        mk = _fmt_str(r.get("make"))
+        md = _fmt_str(r.get("model"))
+        mm = _fmt_str(r.get("make / model") or r.get("make_model"))
+        if mk or md:
+            mm = f"{mk} {md}".strip()
+        elif mm:
+            parts = mm.split(None, 1)
+            mk, md = parts[0], (parts[1] if len(parts) > 1 else "")
         db.execute(
             """
             INSERT INTO assets (
-                asset_id, category, item_description, make_model, serial_number,
-                quantity, condition, status, location, storage_id, assigned_to,
+                asset_id, category, item_description, make, model, make_model, serial_number,
+                quantity, condition, status, site, location, storage_id, assigned_to,
                 ticket_ref, purchase_date, last_verified, verified_by, remarks, created_by, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 aid, _fmt_str(r.get("category")), _fmt_str(r.get("item description") or r.get("item_description")),
-                _fmt_str(r.get("make / model") or r.get("make_model")), _fmt_str(r.get("serial number") or r.get("serial_number")),
+                mk, md, mm, _fmt_str(r.get("serial number") or r.get("serial_number")),
                 _fmt_int(r.get("quantity"), 1), _fmt_str(r.get("condition")) or "New", _fmt_str(r.get("status")) or "In Stock",
-                _fmt_str(r.get("location")), _fmt_str(r.get("storage id") or r.get("storage_id")),
+                _fmt_str(r.get("site")) or "Bidadi - Plant", _fmt_str(r.get("location")), _fmt_str(r.get("storage id") or r.get("storage_id")),
                 _fmt_str(r.get("assigned to") or r.get("assigned_to")), _fmt_str(r.get("ticket ref") or r.get("ticket_ref") or r.get("ticket / reference")),
                 _fmt_date(r.get("purchase date") or r.get("purchase_date")), _fmt_date(r.get("last verified") or r.get("last_verified")),
                 _fmt_str(r.get("verified by") or r.get("verified_by")), _fmt_str(r.get("remarks")), session["username"], now_iso,
@@ -3715,6 +4352,63 @@ def delete_handover(hid):
 
 
 # ── History, Lists & Export ──────────────────────────────────────────────────
+@app.route("/api/settings/asset-id-config", methods=["GET", "POST"])
+@require_login
+def asset_id_config_endpoint():
+    db = get_db()
+    row = db.execute("SELECT value FROM app_settings WHERE key = 'asset_id_config'").fetchone()
+    cfg_data = json.loads(row["value"]) if row and row["value"] else {}
+    if request.method == "GET":
+        return jsonify(cfg_data)
+    if not is_admin() and not has_perm("settings", "write"):
+        return jsonify({"error": "Permission denied"}), 403
+    data = request.get_json(force=True)
+    new_cfg = {
+        "prefix": (data.get("prefix") or "AST").strip().upper()[:12],
+        "accessory_prefix": (data.get("accessory_prefix") or "ACC").strip().upper()[:12],
+        "include_site": bool(data.get("include_site", True)),
+        "include_category": bool(data.get("include_category", True)),
+        "separator": (data.get("separator") or "-")[:2],
+        "digits": max(2, min(6, _fmt_int(data.get("digits"), 3))),
+        "site_codes": {str(k).strip(): str(v).strip().upper()[:8] for k, v in (data.get("site_codes") or {}).items() if str(k).strip()},
+        "category_codes": {str(k).strip(): str(v).strip().upper()[:8] for k, v in (data.get("category_codes") or {}).items() if str(k).strip()},
+    }
+    db.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('asset_id_config', ?)", (json.dumps(new_cfg),))
+    log_history(db, session["staff_name"], "Settings", "AssetID", "Update", "Updated Asset ID generation rules", cfg_data, new_cfg)
+    db.commit()
+    return jsonify({"ok": True, "config": new_cfg})
+
+
+@app.route("/api/settings/site-mappings", methods=["GET", "POST"])
+@require_login
+def site_mappings_endpoint():
+    db = get_db()
+    row = db.execute("SELECT value FROM app_settings WHERE key = 'site_mappings'").fetchone()
+    mappings = json.loads(row["value"]) if row and row["value"] else {}
+    if request.method == "GET":
+        return jsonify(mappings)
+    if not is_admin() and not has_perm("settings", "write"):
+        return jsonify({"error": "Permission denied"}), 403
+    data = request.get_json(force=True)
+    cleaned = {}
+    for site_name, obj in (data or {}).items():
+        sname = str(site_name).strip()
+        if not sname:
+            continue
+        locs = [str(x).strip() for x in (obj.get("locations") or []) if str(x).strip()]
+        locks = [str(x).strip() for x in (obj.get("lockers") or []) if str(x).strip()]
+        cleaned[sname] = {"locations": list(dict.fromkeys(locs)), "lockers": list(dict.fromkeys(locks))}
+        db.execute("INSERT OR IGNORE INTO dropdown_lists (list_name, value) VALUES ('Site', ?)", (sname,))
+        for l in cleaned[sname]["locations"]:
+            db.execute("INSERT OR IGNORE INTO dropdown_lists (list_name, value) VALUES ('Location', ?)", (l,))
+        for lk in cleaned[sname]["lockers"]:
+            db.execute("INSERT OR IGNORE INTO dropdown_lists (list_name, value) VALUES ('Storage ID', ?)", (lk,))
+    db.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('site_mappings', ?)", (json.dumps(cleaned),))
+    log_history(db, session["staff_name"], "Settings", "SiteMappings", "Update", "Updated Site -> Location & Locker mappings", mappings, cleaned)
+    db.commit()
+    return jsonify({"ok": True, "mappings": cleaned})
+
+
 @app.route("/api/lists", methods=["GET"])
 @require_login
 def get_lists():
@@ -3807,9 +4501,10 @@ def export_excel():
     wb = openpyxl.Workbook()
     ws1 = wb.active
     ws1.title = "IT Assets"
-    ws1.append(["Asset ID", "Category", "Item Description", "Make / Model", "Serial Number", "Quantity", "Condition", "Status", "Location", "Storage ID", "Assigned To", "Ticket Ref", "Purchase Date", "Last Verified", "Verified By", "Verification", "Listed In", "Remarks"])
+    ws1.append(["Asset ID", "Category", "Item Description", "Make", "Model", "Serial Number", "Quantity", "Condition", "Status", "Site", "Location", "Storage ID", "Assigned To", "Ticket Ref", "Purchase Date", "Last Verified", "Verified By", "Verification", "Listed In", "Remarks"])
     for a in db.execute("SELECT * FROM assets ORDER BY id").fetchall():
-        ws1.append([a["asset_id"], a["category"], a["item_description"], a["make_model"], a["serial_number"], a["quantity"], a["condition"], a["status"], a["location"], a["storage_id"], a["assigned_to"], a["ticket_ref"], a["purchase_date"], a["last_verified"], a["verified_by"], compute_verification(a["last_verified"], a["status"]), compute_listed_in(a["status"]), a["remarks"]])
+        ar = _row_to_asset(a)
+        ws1.append([ar["asset_id"], ar["category"], ar["item_description"], ar["make"], ar["model"], ar["serial_number"], ar["quantity"], ar["condition"], ar["status"], ar.get("site", ""), ar["location"], ar["storage_id"], ar["assigned_to"], ar["ticket_ref"], ar["purchase_date"], ar["last_verified"], ar["verified_by"], ar["verification"], ar["listed_in"], ar["remarks"]])
 
     ws2 = wb.create_sheet("Storage")
     ws2.append(["Storage ID", "Location", "Asset ID", "Category", "Item Description", "Quantity", "Issued", "Available", "Minimum", "Status", "Condition", "Last Checked", "Checked By"])

@@ -77,6 +77,6 @@ td:last-child {
   .sidebar .nav-item { justify-content: center; padding: 10px; }
   .main { margin-left: 66px; }
   .content { padding: 14px; }
-  .topbar { padding: 10px 14px; }
+  .topbar-inner { padding: 10px 14px; }
   .alerts-drawer { width: calc(100vw - 28px); right: -10px; }
 }

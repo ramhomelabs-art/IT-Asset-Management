@@ -17,22 +17,34 @@
 
     async function loadAssets() { state.assets = await api('/api/assets'); renderAssets(); renderStandbyScrap(); }
 
+    function onAssetFilterSiteChange() {
+      const siteVal = document.getElementById('asset-filter-site')?.value || '';
+      fillSelectValues('asset-filter-locker', getLockersForSite(siteVal), 'All Lockers');
+      renderAssets();
+    }
+
     function renderAssets() {
       const q = document.getElementById('asset-search').value.toLowerCase();
+      const fSite = document.getElementById('asset-filter-site')?.value || '';
+      const fLock = document.getElementById('asset-filter-locker')?.value || '';
       const fs = document.getElementById('asset-filter-status').value;
       const fc = document.getElementById('asset-filter-cat').value;
       const canW = hasPerm('assets', 'write'), canD = hasPerm('assets', 'delete');
       renderSiteLockerExplorer('assets-explorer', assetsNav, state.assets || [], a => a.site || 'Bidadi - Plant', a => a.storage_id, 'selectAssetsNav', 'View All Assets');
-      const showTable = !!(q || fs || fc || assetsNav.showAll || (assetsNav.site !== null && assetsNav.locker !== null));
+      const showTable = !!(q || fSite || fLock || fs || fc || assetsNav.showAll || (assetsNav.site !== null && assetsNav.locker !== null));
       const wrap = document.getElementById('assets-table-wrap');
       if (wrap) wrap.classList.toggle('hidden', !showTable);
       if (!showTable) { updateAssetBulkButtons(); return; }
       const rows = applySort(state.assets.filter(a => {
-        if (!q && !fs && !fc && !assetsNav.showAll) {
+        if (!q && !fSite && !fLock && !fs && !fc && !assetsNav.showAll) {
           if ((a.site || 'Bidadi - Plant') !== assetsNav.site) return false;
           if (assetsNav.locker !== '__ALL__' && (a.storage_id || 'No Locker') !== assetsNav.locker) return false;
         }
-        return (!fs || a.status === fs) && (!fc || a.category === fc) && (!q || JSON.stringify(a).toLowerCase().includes(q));
+        return (!fSite || (a.site || 'Bidadi - Plant') === fSite)
+          && (!fLock || (a.storage_id || '') === fLock)
+          && (!fs || a.status === fs)
+          && (!fc || a.category === fc)
+          && (!q || JSON.stringify(a).toLowerCase().includes(q));
       }), 'assets');
       const selAll = document.getElementById('assets-select-all');
       if (selAll) selAll.checked = false;
@@ -44,7 +56,7 @@
         <tr>
           <td><input type="checkbox" class="asset-chk" value="${a.id}" onchange="updateAssetBulkButtons()"></td>
           <td><a href="javascript:void(0)" onclick="openTimeline(${a.id})" style="color:var(--brand); font-weight:700; text-decoration:none;">${a.asset_id}</a></td><td>${a.category || ''}</td><td>${a.item_description || ''}</td>
-          <td>${a.make_model || ''}</td><td>${a.serial_number || ''}</td><td>${a.quantity}</td>
+          <td>${a.make || ''}</td><td>${a.model || ''}</td><td>${a.serial_number || ''}</td><td>${a.quantity}</td>
           <td>${a.condition || ''}</td><td>${statusBadge(a.status)}</td><td>${a.location || ''}</td>
           <td>${a.assigned_to || ''}</td><td>${statusBadge(a.verification)}</td><td>${a.created_by || 'admin'}</td>
           <td><div class="actions-cell">
@@ -66,7 +78,7 @@
 
     function bulkMoveToScrap() {
       const rows = getSelectedAssetRows();
-      if (!rows.length) { alert('Select at least one active IT Asset to move to Scrap.'); return; }
+      if (!rows.length) { uiAlert('Select at least one active IT Asset to move to Scrap.', { title: 'No Selection', tone: 'warn' }); return; }
       document.getElementById('sc-type').value = 'bulk-asset';
       document.getElementById('sc-id').value = rows.map(r => r.id).join(',');
       document.getElementById('sc-label').value = `${rows.length} selected IT asset(s): ${rows.slice(0, 3).map(r => r.asset_id).join(', ')}${rows.length > 3 ? '...' : ''}`;
@@ -77,7 +89,7 @@
 
     function bulkMoveToMovement() {
       const rows = getSelectedAssetRows();
-      if (!rows.length) { alert('Select at least one active IT Asset for Asset Movement.'); return; }
+      if (!rows.length) { uiAlert('Select at least one active IT Asset for Asset Movement.', { title: 'No Selection', tone: 'warn' }); return; }
       openMovementModal();
       dcBatch = rows.map(a => ({
         source_type: 'asset', id: a.id, asset_id: a.asset_id,
@@ -106,7 +118,7 @@
             ${canW ? `<button class="btn btn-outline btn-sm" onclick="extendLoaner(${a.id})">+7d</button> <button class="btn btn-success btn-sm" onclick="returnToStock(${a.id})">Return</button>` : '—'}
           </td>
         </tr>`;
-      }).join('') || '<tr><td colspan="11" style="text-align:center;color:var(--muted)">No standby loans</td></tr>';
+      }).join('') || '<tr><td colspan="11" style="text-align:center;color:var(--muted)">No standby assets</td></tr>';
 
       document.getElementById('scrap-tbody').innerHTML = state.assets.filter(a => a.listed_in === 'Scrap').map(a => `
         <tr><td><a href="javascript:void(0)" onclick="openTimeline(${a.id})" style="color:var(--brand); font-weight:700; text-decoration:none;">${a.asset_id}</a></td><td>${a.category || ''}</td><td>${a.item_description || ''}</td><td>${a.serial_number || ''}</td><td>${a.quantity || 1}</td><td>${a.scrap_date || ''}</td><td>${a.scrap_reason || ''}</td><td>${a.approved_by || ''}</td><td>${a.disposal_method || ''}</td><td>${statusBadge(a.disposal_status || 'Approved')}</td><td>${a.remarks || ''}</td></tr>
@@ -208,18 +220,18 @@
         }
         closeModal('loaner-modal'); toast(res.pending_approval ? 'Submitted for Admin approval' : 'Standby item issued');
         await Promise.all([loadAssets(), loadStorage(), loadDashboard(), loadAlerts()]);
-      } catch (e) { alert(e.message); }
+      } catch (e) { uiAlert(e.message); }
     }
 
     async function extendLoaner(id) {
       try { const res = await api(`/api/assets/${id}/extend-loaner`, { method: 'POST' }); toast(res.pending_approval ? 'Extension submitted for approval' : 'Return extended by 7 days'); await Promise.all([loadAssets(), loadDashboard(), loadAlerts()]); }
-      catch (e) { alert(e.message); }
+      catch (e) { uiAlert(e.message); }
     }
 
     async function returnToStock(id) {
-      if (!confirm('Return this asset to In Stock?')) return;
+      if (!(await uiConfirm('Return this asset to In Stock?', { title: 'Return to Stock', okText: 'Return', tone: 'info' }))) return;
       try { const res = await api(`/api/assets/${id}/return-stock`, { method: 'POST' }); toast(res.pending_approval ? 'Return submitted for approval' : 'Returned to stock'); await Promise.all([loadAssets(), loadStorage(), loadDashboard(), loadAlerts()]); }
-      catch (e) { alert(e.message); }
+      catch (e) { uiAlert(e.message); }
     }
 
     function syncAssetUnitRows() {
@@ -229,25 +241,30 @@
       if (id || qty <= 1) { wrap.classList.add('hidden'); return; }
       wrap.classList.remove('hidden');
       document.getElementById('a-units-title').textContent = `Bulk Asset Entries (${qty} individual assets will be created)`;
-      const baseId = (document.getElementById('a-asset_id').value || 'Asset - 001').trim();
+      const baseId = (document.getElementById('a-asset_id').value || 'AST-001').trim();
       const m = baseId.match(/^(.*?)(\d+)$/);
-      const defMm = document.getElementById('a-make_model').value || '';
+      const defMake = document.getElementById('a-make').value || '';
+      const defModel = document.getElementById('a-model').value || '';
       const defCond = document.getElementById('a-condition').value || 'New';
       const conds = (state.lists['Condition'] || [{ value: 'New' }, { value: 'Good' }, { value: 'Fair' }, { value: 'Faulty' }]).map(x => x.value);
       const existing = Array.from(document.querySelectorAll('#a-units-tbody tr')).map(tr => ({
-        asset_id: tr.querySelector('.au-aid').value, make_model: tr.querySelector('.au-mm').value,
-        serial_number: tr.querySelector('.au-sn').value, condition: tr.querySelector('.au-cond').value,
+        asset_id: tr.querySelector('.au-aid').value,
+        make: tr.querySelector('.au-make').value,
+        model: tr.querySelector('.au-model').value,
+        serial_number: tr.querySelector('.au-sn').value,
+        condition: tr.querySelector('.au-cond').value,
       }));
       const rows = [];
       for (let i = 0; i < qty; i++) {
         const nextAid = m ? `${m[1]}${String(Number(m[2]) + i).padStart(m[2].length, '0')}` : `${baseId}-${i + 1}`;
-        const u = existing[i] || { asset_id: nextAid, make_model: defMm, serial_number: '', condition: defCond };
+        const u = existing[i] || { asset_id: nextAid, make: defMake, model: defModel, serial_number: '', condition: defCond };
         rows.push(`
           <tr>
             <td>${i + 1}</td>
-            <td><input class="au-aid" value="${u.asset_id}" style="width:120px;" /></td>
-            <td><input class="au-mm" value="${u.make_model || defMm}" placeholder="Make / Model" style="width:150px;" /></td>
-            <td><input class="au-sn" value="${u.serial_number || ''}" placeholder="Serial No. #${i + 1}" style="width:150px;" /></td>
+            <td><input class="au-aid" value="${u.asset_id}" style="width:130px;" /></td>
+            <td><input class="au-make" value="${u.make || defMake}" placeholder="Make" style="width:110px;" /></td>
+            <td><input class="au-model" value="${u.model || defModel}" placeholder="Model" style="width:130px;" /></td>
+            <td><input class="au-sn" value="${u.serial_number || ''}" placeholder="Serial No. #${i + 1}" style="width:140px;" /></td>
             <td><select class="au-cond">${conds.map(c => `<option value="${c}" ${c === (u.condition || defCond) ? 'selected' : ''}>${c}</option>`).join('')}</select></td>
           </tr>`);
       }
@@ -255,19 +272,51 @@
     }
 
     function applyDefaultsToAssetUnits() {
-      const defMm = document.getElementById('a-make_model').value || '';
+      const defMake = document.getElementById('a-make').value || '';
+      const defModel = document.getElementById('a-model').value || '';
       const defCond = document.getElementById('a-condition').value || 'New';
       document.querySelectorAll('#a-units-tbody tr').forEach(tr => {
-        if (defMm) tr.querySelector('.au-mm').value = defMm;
+        if (defMake) tr.querySelector('.au-make').value = defMake;
+        if (defModel) tr.querySelector('.au-model').value = defModel;
         if (defCond) tr.querySelector('.au-cond').value = defCond;
       });
+    }
+
+    function regenerateAssetId() {
+      const id = document.getElementById('a-id').value;
+      const aidEl = document.getElementById('a-asset_id');
+      if (id || !aidEl || aidEl.dataset.manual === '1') return;
+      const site = document.getElementById('a-site')?.value || '';
+      const cat = document.getElementById('a-category')?.value || '';
+      aidEl.value = generateNextAssetId({ isAccessory: false, site, category: cat });
+      document.querySelectorAll('#a-units-tbody tr').forEach((tr, idx) => {
+        const m = aidEl.value.match(/^(.*?)(\d+)$/);
+        const nextAid = m ? `${m[1]}${String(Number(m[2]) + idx).padStart(m[2].length, '0')}` : `${aidEl.value}-${idx + 1}`;
+        const inp = tr.querySelector('.au-aid');
+        if (inp) inp.value = nextAid;
+      });
+    }
+
+    function onAssetSiteChange(preserveLoc = null, preserveLock = null) {
+      const siteVal = document.getElementById('a-site')?.value || '';
+      fillSelectValues('a-location', getLocationsForSite(siteVal, false));
+      fillSelectValues('a-storage_id', getLockersForSite(siteVal));
+      if (preserveLoc) document.getElementById('a-location').value = preserveLoc;
+      if (preserveLock) document.getElementById('a-storage_id').value = preserveLock;
+      regenerateAssetId();
+    }
+
+    function onAssetCategoryChange() {
+      regenerateAssetId();
     }
 
     function openAssetModal(a = null) {
       document.getElementById('asset-modal-title').textContent = a ? `Edit ${a.asset_id}` : 'Add IT Asset';
       document.getElementById('a-id').value = a?.id || '';
+      const aidEl = document.getElementById('a-asset_id');
+      if (aidEl) aidEl.dataset.manual = a ? '1' : '';
       const todayStr = new Date().toISOString().slice(0, 10);
-      ['asset_id','category','item_description','make_model','serial_number','quantity','condition','status','site','location','storage_id','assigned_to','ticket_ref','cost','purchase_date','warranty_end','amc_vendor','last_verified','verified_by','expected_return','remarks'].forEach(f => {
+      ['asset_id','category','item_description','make','model','serial_number','quantity','condition','status','site','location','storage_id','assigned_to','ticket_ref','cost','purchase_date','warranty_end','amc_vendor','last_verified','verified_by','expected_return','remarks'].forEach(f => {
         const el = document.getElementById(`a-${f}`);
         if (!el) return;
         if (a) el.value = a[f] ?? '';
@@ -277,11 +326,8 @@
         else if (f === 'last_verified') el.value = todayStr;
         else el.value = '';
       });
-      if (!a) {
-        const nums = (state.assets || []).map(x => { const m = (x.asset_id || '').match(/(\d+)$/); return m ? Number(m[1]) : 0; });
-        const nextNum = (nums.length ? Math.max(...nums) : 0) + 1;
-        document.getElementById('a-asset_id').value = `Asset - ${String(nextNum).padStart(3, '0')}`;
-      }
+      onAssetSiteChange(a?.location || null, a?.storage_id || null);
+      if (!a) regenerateAssetId();
       document.getElementById('a-verified_by').value = state.user?.staff_name || '';
       document.getElementById('a-units-tbody').innerHTML = '';
       syncAssetUnitRows();
@@ -292,36 +338,42 @@
       try {
         const id = document.getElementById('a-id').value;
         const payload = {};
-        ['asset_id','category','item_description','make_model','serial_number','quantity','condition','status','site','location','storage_id','assigned_to','ticket_ref','cost','purchase_date','warranty_end','amc_vendor','last_verified','verified_by','expected_return','remarks'].forEach(f => { payload[f] = document.getElementById(`a-${f}`).value; });
+        ['asset_id','category','item_description','make','model','serial_number','quantity','condition','status','site','location','storage_id','assigned_to','ticket_ref','cost','purchase_date','warranty_end','amc_vendor','last_verified','verified_by','expected_return','remarks'].forEach(f => { payload[f] = document.getElementById(`a-${f}`).value; });
+        payload.make_model = `${payload.make || ''} ${payload.model || ''}`.trim();
         if (!id && Number(payload.quantity) > 1) {
-          payload.units = Array.from(document.querySelectorAll('#a-units-tbody tr')).map(tr => ({
-            asset_id: tr.querySelector('.au-aid').value,
-            make_model: tr.querySelector('.au-mm').value,
-            serial_number: tr.querySelector('.au-sn').value,
-            condition: tr.querySelector('.au-cond').value,
-          }));
+          payload.units = Array.from(document.querySelectorAll('#a-units-tbody tr')).map(tr => {
+            const mk = tr.querySelector('.au-make').value.trim();
+            const md = tr.querySelector('.au-model').value.trim();
+            return {
+              asset_id: tr.querySelector('.au-aid').value,
+              make: mk,
+              model: md,
+              make_model: `${mk} ${md}`.trim(),
+              serial_number: tr.querySelector('.au-sn').value,
+              condition: tr.querySelector('.au-cond').value,
+            };
+          });
         }
         const res = await api(id ? `/api/assets/${id}` : '/api/assets', { method: id ? 'PUT' : 'POST', body: JSON.stringify(payload) });
         closeModal('asset-modal'); toast(res.pending_approval ? 'Change submitted for Admin approval' : 'Asset saved');
         await Promise.all([loadAssets(), loadDashboard(), loadAlerts()]);
-      } catch (e) { alert(e.message); }
+      } catch (e) { uiAlert(e.message); }
     }
 
     async function deleteAsset(id) {
-      if (!confirm('Delete this asset?')) return;
+      if (!(await uiConfirm('Delete this asset?', { title: 'Delete Asset', okText: 'Delete' }))) return;
       try { const res = await api(`/api/assets/${id}`, { method: 'DELETE' }); toast(res.pending_approval ? 'Deletion submitted for approval' : 'Asset deleted'); await Promise.all([loadAssets(), loadDashboard(), loadAlerts()]); }
-      catch (e) { alert(e.message); }
+      catch (e) { uiAlert(e.message); }
     }
 
     async function submitBulkImport() {
       const fi = document.getElementById('bulk-file'); if (!fi.files.length) return;
       const fd = new FormData(); fd.append('file', fi.files[0]);
       try {
-        const res = await fetch('/api/assets/import', { method: 'POST', body: fd });
-        const d = await res.json(); if (!res.ok) throw new Error(d.error || 'Import failed');
+        const d = await api('/api/assets/import', { method: 'POST', body: fd });
         closeModal('bulk-modal'); fi.value = ''; toast(`Imported ${d.imported} assets`);
         await Promise.all([loadAssets(), loadDashboard(), loadAlerts()]);
-      } catch (e) { alert(e.message); }
+      } catch (e) { uiAlert(e.message); }
     }
 
 
@@ -351,7 +403,7 @@
         await api(`/api/assets/${id}/verify-now`, { method: 'POST' });
         toast('Asset verified for today');
         await Promise.all([loadAssets(), loadDashboard(), loadAlerts()]);
-      } catch (e) { alert(e.message); }
+      } catch (e) { uiAlert(e.message); }
     }
 
     async function openTimeline(id) {
@@ -407,7 +459,7 @@
             ${d.logs.map(l => `<tr><td>${l.timestamp}</td><td>${l.staff_name}</td><td>${l.section}</td><td>${statusBadge(l.action)}</td><td>${l.summary}</td></tr>`).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--muted)">No history yet</td></tr>'}
           </tbody></table></div>`;
         openModal('timeline-modal');
-      } catch (e) { alert(e.message); }
+      } catch (e) { uiAlert(e.message); }
     }
 
     function jumpFromAssignToMove() {
@@ -449,7 +501,7 @@
         if (!res.pending_approval && type === 'asset') {
           window.open(`/allotment-form/${id}`, '_blank');
         }
-      } catch (e) { alert(e.message); }
+      } catch (e) { uiAlert(e.message); }
     }
 
 
@@ -489,7 +541,7 @@
         toast(res.pending_approval ? 'Scrap request submitted for Admin approval' : 'Moved to Scrap Register');
         await Promise.all([loadAssets(), loadStorage(), loadAlerts(), loadDashboard()]);
         if (hasPerm('approvals', 'read')) loadApprovals();
-      } catch (e) { alert(e.message); }
+      } catch (e) { uiAlert(e.message); }
     }
 
     let dcBatch = [];

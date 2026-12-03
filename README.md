@@ -39,3 +39,14 @@ it_inventory_web/
 - **Development:** Run `start_dev.bat` (or `set APP_ENV=development && python app.py`). Runs on `http://127.0.0.1:8080` with `DEBUG=True` and template auto-reload.
 - **Production:** Run `start_prod.bat` (or `set APP_ENV=production && python wsgi.py`). Serves via **Waitress WSGI** (`threads=8`) on `http://0.0.0.0:8080` with `DEBUG=False` and hardened session cookies.
 - **Health Check:** `GET /api/health` returns `{"status": "ok", "env": "...", "db": "connected"}`.
+
+## Docker & GitHub Packages Deployment
+- **Local Build & Run:**
+  ```bash
+  IT_SECRET_KEY="$(openssl rand -hex 32)" docker compose up -d --build
+  ```
+- **GitHub Packages (`ghcr.io`):** Pushing to `main` or a `v*` tag triggers [`.github/workflows/docker-publish.yml`](.github/workflows/docker-publish.yml) to build and publish `ghcr.io/ramhomelabs-art/it-asset-management:latest`.
+  ```bash
+  docker compose pull && docker compose up -d
+  ```
+- Persistent SQLite DB, backups, and uploaded templates are stored in `/app/data` (`itam_data` volume), and `libreoffice-writer` is included in the image for DOCX-to-PDF Allotment Forms.

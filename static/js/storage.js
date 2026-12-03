@@ -1,21 +1,34 @@
 // ── Accessories (Storage), Asset ID & Unit Breakdown Modal ─────────────────
 async function loadStorage() { state.storage = await api('/api/storage'); renderStorage(); }
 
+function onStorageFilterSiteChange() {
+  const siteVal = document.getElementById('storage-filter-site')?.value || '';
+  fillSelectValues('storage-filter-locker', getLockersForSite(siteVal), 'All Lockers');
+  renderStorage();
+}
+
 function renderStorage() {
   const q = document.getElementById('storage-search').value.toLowerCase();
+  const fSite = document.getElementById('storage-filter-site')?.value || '';
+  const fLock = document.getElementById('storage-filter-locker')?.value || '';
+  const fCat = document.getElementById('storage-filter-cat')?.value || '';
   const fs = document.getElementById('storage-filter-status').value;
   const canW = hasPerm('storage', 'write'), canD = hasPerm('storage', 'delete');
   renderSiteLockerExplorer('storage-explorer', storageNav, state.storage || [], s => s.site || 'Bidadi - Plant', s => s.storage_id, 'selectStorageNav', 'View All Accessories');
-  const showTable = !!(q || fs || storageNav.showAll || (storageNav.site !== null && storageNav.locker !== null));
+  const showTable = !!(q || fSite || fLock || fCat || fs || storageNav.showAll || (storageNav.site !== null && storageNav.locker !== null));
   const wrap = document.getElementById('storage-table-wrap');
   if (wrap) wrap.classList.toggle('hidden', !showTable);
   if (!showTable) return;
   const rows = applySort(state.storage.filter(s => {
-    if (!q && !fs && !storageNav.showAll) {
+    if (!q && !fSite && !fLock && !fCat && !fs && !storageNav.showAll) {
       if ((s.site || 'Bidadi - Plant') !== storageNav.site) return false;
       if (storageNav.locker !== '__ALL__' && (s.storage_id || 'No Locker') !== storageNav.locker) return false;
     }
-    return (!fs || s.stock_status === fs) && (!q || JSON.stringify(s).toLowerCase().includes(q));
+    return (!fSite || (s.site || 'Bidadi - Plant') === fSite)
+      && (!fLock || (s.storage_id || '') === fLock)
+      && (!fCat || s.category === fCat)
+      && (!fs || s.stock_status === fs)
+      && (!q || JSON.stringify(s).toLowerCase().includes(q));
   }), 'storage');
   document.getElementById('storage-tbody').innerHTML = rows.map(s => {
     const ownerOk = canEditRow(s.created_by);
@@ -210,9 +223,39 @@ function applyDefaultsToStorageUnits() {
   });
 }
 
+function regenerateStorageId() {
+  const id = document.getElementById('s-id').value;
+  const aidEl = document.getElementById('s-asset_id');
+  if (id || !aidEl || aidEl.dataset.manual === '1') return;
+  const site = document.getElementById('s-site')?.value || '';
+  const cat = document.getElementById('s-category')?.value || '';
+  aidEl.value = generateNextAssetId({ isAccessory: true, site, category: cat });
+  syncStorageUnitRows();
+}
+
+function onStorageSiteChange(preserveLoc = null, preserveLock = null) {
+  const siteVal = document.getElementById('s-site')?.value || '';
+  fillSelectValues('s-location', getLocationsForSite(siteVal, true));
+  fillSelectValues('s-storage_id', getLockersForSite(siteVal));
+  if (preserveLoc) document.getElementById('s-location').value = preserveLoc;
+  if (preserveLock) document.getElementById('s-storage_id').value = preserveLock;
+  regenerateStorageId();
+}
+
+function onStorageCategoryChange(preserveDesc = null) {
+  const catVal = document.getElementById('s-category')?.value || '';
+  const descs = getDescriptionsForAccessoryCategory(catVal);
+  if (preserveDesc && !descs.includes(preserveDesc)) descs.unshift(preserveDesc);
+  fillSelectValues('s-item_description', descs);
+  if (preserveDesc) document.getElementById('s-item_description').value = preserveDesc;
+  regenerateStorageId();
+}
+
 async function openStorageModal(s = null) {
   document.getElementById('storage-modal-title').textContent = s ? `Edit ${s.storage_id}` : 'Add Accessory';
   document.getElementById('s-id').value = s?.id || '';
+  const aidEl = document.getElementById('s-asset_id');
+  if (aidEl) aidEl.dataset.manual = s ? '1' : '';
   const todayStr = new Date().toISOString().slice(0, 10);
   ['storage_id','asset_id','site','location','category','item_description','quantity','issued_allocated','minimum_stock','condition','cost','last_checked','checked_by','remarks'].forEach(f => {
     const el = document.getElementById(`s-${f}`);
@@ -224,6 +267,9 @@ async function openStorageModal(s = null) {
     else if (f === 'last_checked') el.value = todayStr;
     else el.value = '';
   });
+  onStorageSiteChange(s?.location || null, s?.storage_id || null);
+  onStorageCategoryChange(s?.item_description || null);
+  if (!s) regenerateStorageId();
   document.getElementById('s-checked_by').value = state.user?.staff_name || '';
   storageModalUnits = [];
   document.getElementById('s-units-tbody').innerHTML = '';
@@ -249,11 +295,11 @@ async function saveStorage() {
     const res = await api(id ? `/api/storage/${id}` : '/api/storage', { method: id ? 'PUT' : 'POST', body: JSON.stringify(payload) });
     closeModal('storage-modal'); toast(res.pending_approval ? 'Change submitted for Admin approval' : 'Accessory saved');
     await Promise.all([loadStorage(), loadDashboard(), loadAlerts()]);
-  } catch (e) { alert(e.message); }
+  } catch (e) { uiAlert(e.message); }
 }
 
 async function deleteStorage(id) {
-  if (!confirm('Delete this storage item?')) return;
+  if (!(await uiConfirm('Delete this storage item?', { title: 'Delete Accessory', okText: 'Delete' }))) return;
   try { const res = await api(`/api/storage/${id}`, { method: 'DELETE' }); toast(res.pending_approval ? 'Deletion submitted for approval' : 'Storage deleted'); await Promise.all([loadStorage(), loadDashboard(), loadAlerts()]); }
-  catch (e) { alert(e.message); }
+  catch (e) { uiAlert(e.message); }
 }

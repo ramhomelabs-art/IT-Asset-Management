@@ -27,14 +27,23 @@
       </div>
       <div class="form-grid" style="grid-template-columns:1fr; gap:14px;">
         <div class="field">
-          <label>Login ID, Email, or Full Name</label>
-          <input id="login-username" placeholder="Enter Login ID, Email, or Name" onkeydown="if(event.key==='Enter') submitLogin()" />
+          <label for="login-username">Login ID, Email, or Full Name</label>
+          <input id="login-username" placeholder="Enter Login ID, Email, or Name" oninput="clearLoginError()" onkeydown="if(event.key==='Enter') submitLogin(event)" />
         </div>
         <div class="field">
-          <label>Password</label>
-          <input type="password" id="login-password" placeholder="Enter password" onkeydown="if(event.key==='Enter') submitLogin()" />
+          <label for="login-password">Password</label>
+          <div class="pw-wrap">
+            <input type="password" id="login-password" placeholder="Enter password" oninput="clearLoginError()" onkeydown="if(event.key==='Enter') submitLogin(event)" />
+            <button type="button" class="pw-toggle" aria-label="Show password" aria-pressed="false" title="Show password" onclick="togglePasswordVisibility('login-password', this)">
+              <svg class="eye-open" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              <svg class="eye-closed" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+            </button>
+          </div>
         </div>
-        <button class="btn btn-primary" style="width:100%; justify-content:center; padding:11px;" onclick="submitLogin()">Sign In</button>
+        <div id="login-error" class="login-error hidden" role="alert"></div>
+        <button type="button" id="login-submit-btn" class="btn btn-primary login-submit-btn" onclick="submitLogin(event)">
+          <span class="btn-label">Sign In</span>
+        </button>
       </div>
     </div>
   </div>
@@ -104,27 +113,29 @@
 
     <div class="main" id="main-area">
       <header class="topbar">
-        <div class="page-title" id="page-title">Dashboard</div>
-        <div class="topbar-actions">
-          <button class="bell-btn" onclick="toggleAlerts()" title="Alerts & Reminders">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-            <span class="bell-count hidden" id="alert-count">0</span>
-          </button>
-          <div class="alerts-drawer" id="alerts-drawer">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-              <strong style="font-size:13.5px;">Notifications & Alerts</strong>
-              <button class="btn btn-outline btn-sm" onclick="toggleAlerts()">Close</button>
+        <div class="topbar-inner">
+          <div class="page-title" id="page-title">Dashboard</div>
+          <div class="topbar-actions">
+            <button class="bell-btn" onclick="toggleAlerts()" title="Alerts & Reminders">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+              <span class="bell-count hidden" id="alert-count">0</span>
+            </button>
+            <div class="alerts-drawer" id="alerts-drawer">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                <strong style="font-size:13.5px;">Notifications & Alerts</strong>
+                <button class="btn btn-outline btn-sm" onclick="toggleAlerts()">Close</button>
+              </div>
+              <div id="alerts-list"></div>
             </div>
-            <div id="alerts-list"></div>
-          </div>
 
-          <button class="btn btn-outline btn-sm" onclick="openMySignatureModal()">My Signature</button>
-          <a href="/api/export/excel" class="btn btn-outline btn-sm">Export Excel</a>
-          <div class="user-pill">
-            <span id="current-user-label">{{ user_ctx.staff_name }}</span>
-            <span id="current-role-badge" class="role-tag">{{ user_ctx.role }}</span>
+            <button class="btn btn-outline btn-sm" onclick="openMySignatureModal()">My Signature</button>
+            <a href="/api/export/excel" class="btn btn-outline btn-sm">Export Excel</a>
+            <div class="user-pill">
+              <span id="current-user-label">{{ user_ctx.staff_name }}</span>
+              <span id="current-role-badge" class="role-tag">{{ user_ctx.role }}</span>
+            </div>
+            <button class="btn btn-danger btn-sm" onclick="logout()">Logout</button>
           </div>
-          <button class="btn btn-danger btn-sm" onclick="logout()">Logout</button>
         </div>
       </header>
 
@@ -132,31 +143,36 @@
         <!-- DASHBOARD -->
         <section id="tab-dashboard">
           <div class="dash-action-bar" id="dash-action-bar">
-            <div class="dash-pills" id="dash-quick-pills"></div>
-            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
-              <span style="display:inline-flex; align-items:center; gap:6px; font-size:11.5px; color:#A7F3D0; background:rgba(16,185,129,0.16); border:1px solid rgba(16,185,129,0.35); padding:4px 10px; border-radius:999px; font-weight:700;"><span style="width:7px; height:7px; border-radius:50%; background:#10B981; display:inline-block;"></span>Live</span>
-              <span id="dash-last-updated" style="font-size:11.5px; color:#CBD5E1;"></span>
-              <button class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.95); color:#0F172A;" onclick="switchTab('audit')">Start Audit</button>
-              <button class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.95); color:#0F172A;" onclick="switchTab('movement')">New Movement</button>
-              <button class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.95); color:#0F172A;" onclick="openStorageModal()">+ Accessory</button>
-              <button class="btn btn-primary btn-sm" onclick="openAssetModal()">+ IT Asset</button>
+            <div class="dash-bar-top">
+              <div class="dash-status-group">
+                <span class="dash-bar-title">Quick Actions</span>
+              </div>
+              <div class="dash-actions-group">
+                <button class="btn btn-outline btn-sm" onclick="switchTab('audit')">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+                  Start Audit
+                </button>
+                <button class="btn btn-outline btn-sm" onclick="switchTab('movement')">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+                  New Movement
+                </button>
+                <button class="btn btn-outline btn-sm" onclick="openStorageModal()">+ Accessory</button>
+                <button class="btn btn-primary btn-sm" onclick="openAssetModal()">+ IT Asset</button>
+              </div>
             </div>
+            <div class="dash-telemetry-strip" id="dash-quick-pills"></div>
           </div>
 
-          <div class="kpi-section-title">IT Assets Overview</div>
-          <div class="kpi-grid-6" id="kpi-row-1"></div>
-
-          <div class="kpi-section-title">Accessories & Governance</div>
-          <div class="kpi-grid-6" id="kpi-row-2"></div>
+          <div class="dash-hero-grid" id="dash-hero-grid"></div>
 
           <div class="bento-grid">
             <div class="card col-4">
-              <div class="card-header"><div><div class="card-title">System Health & Utilization</div><div class="card-sub">Utilization, audit verification & stock health</div></div></div>
-              <div id="apex-radial" style="min-height:260px;"></div>
+              <div class="card-header"><div><div class="card-title">System Health &amp; Utilization</div><div class="card-sub">Utilization, audit verification &amp; stock health</div></div></div>
+              <div id="apex-radial" style="min-height:275px;"></div>
             </div>
             <div class="card col-8">
-              <div class="card-header"><div><div class="card-title">7-Day Activity &amp; Audit Trend</div><div class="card-sub">Logged system activity per day</div></div></div>
-              <div id="apex-activity" style="min-height:260px;"></div>
+              <div class="card-header"><div><div class="card-title" id="apex-activity-title">Activity &amp; Audit Trend</div><div class="card-sub" id="apex-activity-sub">Logged system &amp; audit activity</div></div></div>
+              <div id="apex-activity" style="min-height:275px;"></div>
             </div>
             <div class="card col-4">
               <div class="card-header"><div><div class="card-title">Inventory Status Split</div><div class="card-sub">IT Assets & Accessories allocation</div></div></div>
@@ -170,11 +186,15 @@
               <div class="card-header"><div><div class="card-title">Accessories Stock vs Minimum</div><div class="card-sub">Click any item to inspect units</div></div></div>
               <div id="storage-bars" style="max-height:260px; overflow-y:auto;"></div>
             </div>
-            <div class="card col-6">
+            <div class="card col-4">
+              <div class="card-header"><div><div class="card-title">Asset Age Distribution</div><div class="card-sub">Hardware lifecycle &amp; refresh readiness</div></div></div>
+              <div id="apex-age" style="min-height:250px;"></div>
+            </div>
+            <div class="card col-4">
               <div class="card-header"><div><div class="card-title">Location Breakdown</div><div class="card-sub">Active IT Assets & Accessories by location</div></div></div>
               <div id="apex-location" style="min-height:250px;"></div>
             </div>
-            <div class="card col-6">
+            <div class="card col-4">
               <div class="card-header"><div><div class="card-title">Top Asset Custodians</div><div class="card-sub">Permanent / In-Use hardware per employee</div></div></div>
               <div id="apex-assignees" style="min-height:250px;"></div>
             </div>
@@ -185,7 +205,7 @@
               <div class="table-wrap"><table><thead><tr><th>Type</th><th>Item / Asset</th><th>Status / Due</th><th style="text-align:right;">Action</th></tr></thead><tbody id="dash-attention-tbody"></tbody></table></div>
             </div>
             <div class="card col-6">
-              <div class="card-header"><div class="card-title">Active Standby Loans</div></div>
+              <div class="card-header"><div class="card-title">Active Standby Assets</div></div>
               <div class="table-wrap"><table><thead><tr><th>Asset ID</th><th>Category</th><th>Issued To</th><th>Return Due</th><th>Status</th></tr></thead><tbody id="dash-standby-tbody"></tbody></table></div>
             </div>
             <div class="card col-6">
@@ -207,9 +227,11 @@
         <section id="tab-assets" class="hidden">
           <div class="toolbar">
             <div class="toolbar-left">
-              <input type="text" id="asset-search" placeholder="Search ID, item, serial, assignee..." oninput="renderAssets()" style="width:240px" />
+              <input type="text" id="asset-search" placeholder="Search ID, make, model, serial, assignee..." oninput="renderAssets()" style="width:230px" />
+              <select id="asset-filter-site" onchange="onAssetFilterSiteChange()"><option value="">All Sites</option></select>
+              <select id="asset-filter-locker" onchange="renderAssets()"><option value="">All Lockers</option></select>
               <select id="asset-filter-status" onchange="renderAssets()"><option value="">All Statuses</option></select>
-              <select id="asset-filter-cat" onchange="renderAssets()"><option value="">All Categories</option></select>
+              <select id="asset-filter-cat" onchange="renderAssets()"><option value="">All IT Categories</option></select>
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap;" id="assets-write-actions">
               <button class="btn btn-outline hidden" id="btn-bulk-qr" onclick="bulkPrintAssetQr()">Print QR Labels</button>
@@ -228,7 +250,8 @@
                   <th class="sortable" onclick="sortAssets('asset_id', this)">Asset ID</th>
                   <th class="sortable" onclick="sortAssets('category', this)">Category</th>
                   <th class="sortable" onclick="sortAssets('item_description', this)">Description</th>
-                  <th class="sortable" onclick="sortAssets('make_model', this)">Model</th>
+                  <th class="sortable" onclick="sortAssets('make', this)">Make</th>
+                  <th class="sortable" onclick="sortAssets('model', this)">Model</th>
                   <th class="sortable" onclick="sortAssets('serial_number', this)">Serial</th>
                   <th class="sortable" onclick="sortAssets('quantity', this)">Qty</th>
                   <th class="sortable" onclick="sortAssets('condition', this)">Condition</th>
@@ -249,7 +272,10 @@
         <section id="tab-storage" class="hidden">
           <div class="toolbar">
             <div class="toolbar-left">
-              <input type="text" id="storage-search" placeholder="Search locker ID, accessory, location..." oninput="renderStorage()" style="width:240px" />
+              <input type="text" id="storage-search" placeholder="Search locker ID, accessory, location..." oninput="renderStorage()" style="width:230px" />
+              <select id="storage-filter-site" onchange="onStorageFilterSiteChange()"><option value="">All Sites</option></select>
+              <select id="storage-filter-locker" onchange="renderStorage()"><option value="">All Lockers</option></select>
+              <select id="storage-filter-cat" onchange="renderStorage()"><option value="">All Accessory Categories</option></select>
               <select id="storage-filter-status" onchange="renderStorage()"><option value="">All Stock</option><option value="LOW">Low Stock</option><option value="OK">Healthy</option></select>
             </div>
             <button class="btn btn-primary" id="storage-write-btn" onclick="openStorageModal()">Add Accessory</button>
@@ -282,7 +308,7 @@
         <!-- STANDBY -->
         <section id="tab-standby" class="hidden">
           <div class="toolbar">
-            <div class="toolbar-left"><span style="font-size:13px; color:var(--muted);">Active standby loans with automated due-date countdowns</span></div>
+            <div class="toolbar-left"><span style="font-size:13px; color:var(--muted);">Active standby assets with automated due-date countdowns</span></div>
             <div style="display:flex; gap:8px;">
               <button class="btn btn-outline" onclick="openStandbyHistoryModal()">History</button>
               <button class="btn btn-primary" id="standby-write-btn" onclick="openLoanerModal()">Issue Standby</button>
@@ -474,14 +500,56 @@
         <!-- SETTINGS & BRAND -->
         <section id="tab-settings" class="hidden">
           <div class="card" style="margin-bottom:18px;">
-            <div class="card-header"><div class="card-title">Brand Configuration</div></div>
+            <div class="card-header">
+              <div><div class="card-title">Brand Configuration</div><div class="card-sub">Portal identity, color theme, and Admin server controls</div></div>
+              <button type="button" id="btn-server-config" class="btn btn-outline hidden" onclick="openServerConfigPage()" style="border-color:#6366F1; color:#4F46E5; background:#EEF2FF;">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
+                Server Configuration
+              </button>
+            </div>
             <div class="form-grid" style="align-items:end;">
               <div class="field"><label>Brand Name</label><input id="set-brand-name" /></div>
               <div class="field"><label>Short Code</label><input id="set-brand-code" maxlength="4" /></div>
               <div class="field"><label>Accent Color</label><input type="color" id="set-brand-color" value="#2563EB" style="height:38px; padding:3px;" /></div>
-              <div><button class="btn btn-primary" onclick="saveBrandSettings()">Save Brand</button> <a href="/api/backups/download" class="btn btn-outline">Download DB Backup</a></div>
+              <div><button class="btn btn-primary" onclick="saveBrandSettings()">Save Brand</button></div>
             </div>
           </div>
+          <div class="card" style="margin-bottom:18px;">
+            <div class="card-header">
+              <div><div class="card-title">Asset ID Generation Codes</div><div class="card-sub">Configure automatic ID patterns, site codes, and category codes</div></div>
+              <span class="badge b-blue" id="set-aid-preview">AST-BD-LPT-001</span>
+            </div>
+            <div class="form-grid" style="align-items:end;">
+              <div class="field"><label>IT Asset Prefix</label><input id="set-aid-prefix" placeholder="e.g. AST or HM" oninput="updateAssetIdPreview()" /></div>
+              <div class="field"><label>Accessory Prefix</label><input id="set-aid-acc-prefix" placeholder="e.g. ACC" oninput="updateAssetIdPreview()" /></div>
+              <div class="field"><label>Separator</label><select id="set-aid-sep" onchange="updateAssetIdPreview()"><option value="-">Hyphen (-)</option><option value="/">Slash (/)</option><option value="_">Underscore (_)</option><option value="">None</option></select></div>
+              <div class="field"><label>Sequence Digits</label><select id="set-aid-digits" onchange="updateAssetIdPreview()"><option value="3">3 (001)</option><option value="4">4 (0001)</option><option value="5">5 (00001)</option></select></div>
+              <div class="field"><label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="set-aid-inc-site" onchange="updateAssetIdPreview()" checked /> Include Site Code</label></div>
+              <div class="field"><label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="set-aid-inc-cat" onchange="updateAssetIdPreview()" checked /> Include Category Code</label></div>
+            </div>
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:14px; margin-top:14px;">
+              <div>
+                <div style="font-size:12px; font-weight:700; color:var(--muted); margin-bottom:6px;">Site Short Codes</div>
+                <div id="set-site-codes-grid" style="display:grid; grid-template-columns:1fr 110px; gap:6px; align-items:center;"></div>
+              </div>
+              <div>
+                <div style="font-size:12px; font-weight:700; color:var(--muted); margin-bottom:6px;">Category Short Codes</div>
+                <div id="set-cat-codes-grid" style="display:grid; grid-template-columns:1fr 110px; gap:6px; align-items:center; max-height:200px; overflow-y:auto; padding-right:4px;"></div>
+              </div>
+            </div>
+            <div style="margin-top:12px;"><button class="btn btn-primary btn-sm" onclick="saveAssetIdConfig()">Save Asset ID Rules</button></div>
+          </div>
+
+          <div class="card" style="margin-bottom:18px;">
+            <div class="card-header"><div><div class="card-title">Site &rarr; Location &amp; Locker Mapping</div><div class="card-sub">Controls which Locations and Lockers appear when a Site is selected</div></div></div>
+            <div class="form-grid" style="align-items:end;">
+              <div class="field"><label>Site</label><select id="set-map-site" onchange="loadSiteMappingFields()"></select></div>
+              <div class="field"><label>Locations for this Site (comma-separated)</label><input id="set-map-locations" placeholder="IT Store, Server Room, Main Floor" /></div>
+              <div class="field"><label>Lockers / Storage IDs for this Site (comma-separated)</label><input id="set-map-lockers" placeholder="ST-01, ST-02, ST-03" /></div>
+              <div><button class="btn btn-primary btn-sm" onclick="saveSiteMapping()">Save Site Mapping</button></div>
+            </div>
+          </div>
+
           <div class="card" style="margin-bottom:18px;">
             <div class="card-header"><div><div class="card-title">Audit Interval Configuration</div><div class="card-sub">Controls when verified IT Assets become Due on the Audit page</div></div></div>
             <div class="form-grid" style="align-items:end;">
@@ -516,31 +584,6 @@
               </div>
             </div>
           </div>
-          <div class="card" style="margin-bottom:18px;">
-            <div class="card-header"><div><div class="card-title">Automated Email &amp; Microsoft Teams Alerts</div><div class="card-sub">Dispatch Low Stock, Overdue Standby, Pending Approvals &amp; Warranty alerts</div></div></div>
-            <div class="form-grid" style="align-items:end;">
-              <div class="field"><label>Microsoft Teams Webhook URL</label><input id="notif-alert_teams_webhook" placeholder="https://outlook.office.com/webhook/..." /></div>
-              <div class="field"><label>Alert Recipients (Email To)</label><input id="notif-alert_email_to" placeholder="it-team@company.com" /></div>
-              <div class="field"><label>SMTP Host</label><input id="notif-alert_smtp_host" placeholder="smtp.office365.com" /></div>
-              <div class="field"><label>SMTP Port</label><input id="notif-alert_smtp_port" placeholder="587" /></div>
-              <div class="field"><label>SMTP Username</label><input id="notif-alert_smtp_user" placeholder="alerts@company.com" /></div>
-              <div class="field"><label>SMTP Password</label><input type="password" id="notif-alert_smtp_pass" placeholder="App password" /></div>
-            </div>
-            <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:12px;">
-              <button class="btn btn-primary btn-sm" onclick="saveNotificationSettings()">Save Notification Settings</button>
-              <button class="btn btn-outline btn-sm" onclick="dispatchAlertsNow()">Send Alert Digest Now</button>
-            </div>
-          </div>
-          <div class="card" style="margin-bottom:18px;">
-            <div class="card-header"><div><div class="card-title">Database Backup &amp; Restore Manager</div><div class="card-sub">Create SQLite snapshots, download backups, or restore safely</div></div><button class="btn btn-primary btn-sm" onclick="createBackupNow()">Create Backup Now</button></div>
-            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:12px;">
-              <input type="file" id="backup-restore-file" accept=".db" style="max-width:250px; padding:5px;" />
-              <button class="btn btn-danger btn-sm" onclick="uploadAndRestoreBackup()">Upload &amp; Restore (.db)</button>
-            </div>
-            <div class="table-wrap" style="max-height:220px; overflow-y:auto;">
-              <table><thead><tr><th>Snapshot File</th><th>Size</th><th>Created</th><th style="text-align:right;">Actions</th></tr></thead><tbody id="backups-tbody"></tbody></table>
-            </div>
-          </div>
           <div class="toolbar">
             <div class="toolbar-left">
               <select id="new-list-name"></select>
@@ -549,6 +592,94 @@
             </div>
           </div>
           <div class="lists-grid" id="lists-grid"></div>
+        </section>
+
+        <!-- SERVER CONFIGURATION (ADMIN ONLY) -->
+        <section id="tab-server-config" class="hidden">
+          <div class="srv-shell">
+            <aside class="srv-sidebar">
+              <div class="srv-sb-head">
+                <span class="srv-admin-pill">Admin Only</span>
+                <div class="srv-sb-title">Server Configuration</div>
+                <div class="srv-sb-sub">Email, Database &amp; Runtime</div>
+              </div>
+              <nav class="srv-nav">
+                <button type="button" class="srv-nav-item active" id="srv-nav-email" onclick="switchServerConfigSection('email', this)">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+                  <span>Email &amp; Teams Alerts</span>
+                </button>
+                <button type="button" class="srv-nav-item" id="srv-nav-database" onclick="switchServerConfigSection('database', this)">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+                  <span>Database &amp; Backups</span>
+                </button>
+                <button type="button" class="srv-nav-item" id="srv-nav-runtime" onclick="switchServerConfigSection('runtime', this)">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
+                  <span>Server Info &amp; Health</span>
+                </button>
+              </nav>
+              <div class="srv-sb-foot">
+                <button type="button" class="btn btn-outline btn-sm" style="width:100%; justify-content:center;" onclick="switchTab('settings')">&larr; Back to Settings</button>
+              </div>
+            </aside>
+
+            <div class="srv-content">
+              <div id="srv-sec-email" class="srv-panel">
+                <div class="card">
+                  <div class="card-header"><div><div class="card-title">Automated Email &amp; Microsoft Teams Alerts</div><div class="card-sub">Dispatch Low Stock, Overdue Standby, Pending Approvals &amp; Warranty alerts</div></div></div>
+                  <div class="form-grid" style="align-items:end;">
+                    <div class="field"><label>Microsoft Teams Webhook URL</label><input id="notif-alert_teams_webhook" placeholder="https://outlook.office.com/webhook/..." /></div>
+                    <div class="field"><label>Alert Recipients (Email To)</label><input id="notif-alert_email_to" placeholder="it-team@company.com" /></div>
+                    <div class="field"><label>SMTP Host</label><input id="notif-alert_smtp_host" placeholder="smtp.office365.com" /></div>
+                    <div class="field"><label>SMTP Port</label><input id="notif-alert_smtp_port" placeholder="587" /></div>
+                    <div class="field"><label>SMTP Username</label><input id="notif-alert_smtp_user" placeholder="alerts@company.com" /></div>
+                    <div class="field">
+                      <label for="notif-alert_smtp_pass">SMTP Password</label>
+                      <div class="pw-wrap">
+                        <input type="password" id="notif-alert_smtp_pass" placeholder="App password" />
+                        <button type="button" class="pw-toggle" aria-label="Show password" aria-pressed="false" title="Show password" onclick="togglePasswordVisibility('notif-alert_smtp_pass', this)">
+                          <svg class="eye-open" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                          <svg class="eye-closed" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:14px;">
+                    <button class="btn btn-primary btn-sm" onclick="saveNotificationSettings()">Save Notification Settings</button>
+                    <button class="btn btn-outline btn-sm" onclick="dispatchAlertsNow()">Send Alert Digest Now</button>
+                  </div>
+                </div>
+              </div>
+
+              <div id="srv-sec-database" class="srv-panel hidden">
+                <div class="card">
+                  <div class="card-header">
+                    <div><div class="card-title">Database Backup &amp; Restore Manager</div><div class="card-sub">Create SQLite snapshots, download live or snapshot backups, or restore safely</div></div>
+                    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                      <a href="/api/backups/download" class="btn btn-outline btn-sm">Download Active DB (.db)</a>
+                      <button class="btn btn-primary btn-sm" onclick="createBackupNow()">Create Backup Now</button>
+                    </div>
+                  </div>
+                  <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:12px;">
+                    <input type="file" id="backup-restore-file" accept=".db" style="max-width:260px; padding:5px;" />
+                    <button class="btn btn-danger btn-sm" onclick="uploadAndRestoreBackup()">Upload &amp; Restore (.db)</button>
+                  </div>
+                  <div class="table-wrap" style="max-height:320px; overflow-y:auto;">
+                    <table><thead><tr><th>Snapshot File</th><th>Size</th><th>Created</th><th style="text-align:right;">Actions</th></tr></thead><tbody id="backups-tbody"></tbody></table>
+                  </div>
+                </div>
+              </div>
+
+              <div id="srv-sec-runtime" class="srv-panel hidden">
+                <div class="card">
+                  <div class="card-header">
+                    <div><div class="card-title">Server Runtime &amp; Environment</div><div class="card-sub">Live application host, database path, and backup diagnostics</div></div>
+                    <button class="btn btn-outline btn-sm" onclick="loadServerInfo()">Refresh</button>
+                  </div>
+                  <div id="srv-info-grid" class="srv-info-grid"></div>
+                </div>
+              </div>
+            </div>
+          </div>
         </section>
 
         <!-- MAINTENANCE & SERVICE LOG -->
@@ -793,10 +924,110 @@
     <div class="modal modal-sm">
       <div class="modal-header"><span class="modal-title">Change Password</span><button class="btn btn-outline btn-sm" onclick="closeModal('pw-modal')">Close</button></div>
       <div class="form-grid" style="grid-template-columns:1fr;">
-        <div class="field"><label>Current Password</label><input type="password" id="pw-current" /></div>
-        <div class="field"><label>New Password</label><input type="password" id="pw-new" /></div>
+        <div class="field">
+          <label for="pw-current">Current Password</label>
+          <div class="pw-wrap">
+            <input type="password" id="pw-current" oninput="clearInlineErr('pw-error')" />
+            <button type="button" class="pw-toggle" aria-label="Show password" aria-pressed="false" title="Show password" onclick="togglePasswordVisibility('pw-current', this)">
+              <svg class="eye-open" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              <svg class="eye-closed" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="pw-new">New Password</label>
+          <div class="pw-wrap">
+            <input type="password" id="pw-new" oninput="clearInlineErr('pw-error')" />
+            <button type="button" class="pw-toggle" aria-label="Show password" aria-pressed="false" title="Show password" onclick="togglePasswordVisibility('pw-new', this)">
+              <svg class="eye-open" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              <svg class="eye-closed" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="pw-confirm">Confirm New Password</label>
+          <div class="pw-wrap">
+            <input type="password" id="pw-confirm" oninput="clearInlineErr('pw-error')" onkeydown="if(event.key==='Enter') submitChangePassword()" />
+            <button type="button" class="pw-toggle" aria-label="Show password" aria-pressed="false" title="Show password" onclick="togglePasswordVisibility('pw-confirm', this)">
+              <svg class="eye-open" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              <svg class="eye-closed" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+            </button>
+          </div>
+        </div>
+        <div id="pw-error" class="login-error hidden" role="alert"></div>
       </div>
-      <div class="modal-footer"><button class="btn btn-outline" onclick="closeModal('pw-modal')">Cancel</button><button class="btn btn-primary" onclick="submitChangePassword()">Update</button></div>
+      <div class="modal-footer"><button class="btn btn-outline" onclick="closeModal('pw-modal')">Cancel</button><button class="btn btn-primary" onclick="submitChangePassword()">Update Password</button></div>
+    </div>
+  </div>
+
+  <!-- 2-STEP ANIMATED USER PASSWORD RESET MODAL -->
+  <div class="modal-backdrop" id="reset-pw-modal">
+    <div class="modal modal-sm rpw-modal">
+      <div class="modal-header">
+        <div>
+          <span class="modal-title" id="rpw-title">Reset Password</span>
+          <div style="font-size:12px; color:var(--muted);" id="rpw-sub">Verify current password before setting a new one</div>
+        </div>
+        <button class="btn btn-outline btn-sm" onclick="closeModal('reset-pw-modal')">Close</button>
+      </div>
+      <div class="rpw-steps">
+        <div class="rpw-step-pill active" id="rpw-pill-1"><span class="rpw-step-num">1</span> Current Password</div>
+        <div class="rpw-step-line"><div class="rpw-step-line-fill" id="rpw-line-fill"></div></div>
+        <div class="rpw-step-pill" id="rpw-pill-2"><span class="rpw-step-num">2</span> New Password</div>
+      </div>
+      <input type="hidden" id="rpw-uid" />
+      <input type="hidden" id="rpw-uname" />
+
+      <div id="rpw-step-1" class="rpw-pane">
+        <div class="form-grid" style="grid-template-columns:1fr;">
+          <div class="field">
+            <label for="rpw-current">Current Password</label>
+            <div class="pw-wrap">
+              <input type="password" id="rpw-current" placeholder="Enter current password" oninput="clearInlineErr('rpw-err-1')" onkeydown="if(event.key==='Enter') verifyResetCurrentPassword()" />
+              <button type="button" class="pw-toggle" aria-label="Show password" aria-pressed="false" title="Show password" onclick="togglePasswordVisibility('rpw-current', this)">
+                <svg class="eye-open" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                <svg class="eye-closed" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+              </button>
+            </div>
+          </div>
+          <div id="rpw-err-1" class="login-error hidden" role="alert"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" onclick="closeModal('reset-pw-modal')">Cancel</button>
+          <button type="button" class="btn btn-primary" onclick="verifyResetCurrentPassword()">Verify &amp; Continue &rarr;</button>
+        </div>
+      </div>
+
+      <div id="rpw-step-2" class="rpw-pane hidden">
+        <div class="form-grid" style="grid-template-columns:1fr;">
+          <div class="field">
+            <label for="rpw-new">New Password</label>
+            <div class="pw-wrap">
+              <input type="password" id="rpw-new" placeholder="Minimum 4 characters" oninput="clearInlineErr('rpw-err-2'); updateResetPwMatchHint()" />
+              <button type="button" class="pw-toggle" aria-label="Show password" aria-pressed="false" title="Show password" onclick="togglePasswordVisibility('rpw-new', this)">
+                <svg class="eye-open" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                <svg class="eye-closed" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="rpw-confirm">Confirm New Password</label>
+            <div class="pw-wrap">
+              <input type="password" id="rpw-confirm" placeholder="Re-enter new password" oninput="clearInlineErr('rpw-err-2'); updateResetPwMatchHint()" onkeydown="if(event.key==='Enter') submitResetUserPassword()" />
+              <button type="button" class="pw-toggle" aria-label="Show password" aria-pressed="false" title="Show password" onclick="togglePasswordVisibility('rpw-confirm', this)">
+                <svg class="eye-open" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                <svg class="eye-closed" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+              </button>
+            </div>
+          </div>
+          <div id="rpw-match-hint" style="font-size:11.5px; font-weight:600; min-height:16px;"></div>
+          <div id="rpw-err-2" class="login-error hidden" role="alert"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" onclick="goResetPwStep(1)">&larr; Back</button>
+          <button type="button" class="btn btn-primary" onclick="submitResetUserPassword()">Reset Password</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -814,17 +1045,24 @@
       <div class="modal-header"><span class="modal-title" id="asset-modal-title">Asset Details</span><button class="btn btn-outline btn-sm" onclick="closeModal('asset-modal')">Close</button></div>
       <input type="hidden" id="a-id" />
       <div class="form-grid">
-        <div class="field"><label>Asset ID</label><input id="a-asset_id" placeholder="e.g. Asset - 010" /></div>
-        <div class="field"><label>Category</label><select id="a-category"></select></div>
-        <div class="field"><label>Item Description</label><input id="a-item_description" placeholder="e.g. Dell Latitude 7420" /></div>
-        <div class="field"><label>Make / Model</label><input id="a-make_model" placeholder="e.g. Dell Latitude 7420" /></div>
+        <div class="field">
+          <label>Asset ID</label>
+          <div style="display:flex; gap:6px;">
+            <input id="a-asset_id" placeholder="e.g. AST-BD-LPT-001" style="flex:1;" oninput="this.dataset.manual='1'" />
+            <button type="button" class="btn btn-outline btn-sm" title="Auto-generate Asset ID from Settings" onclick="document.getElementById('a-asset_id').dataset.manual=''; regenerateAssetId()">Auto</button>
+          </div>
+        </div>
+        <div class="field"><label>IT Asset Category</label><select id="a-category" onchange="onAssetCategoryChange()"></select></div>
+        <div class="field"><label>Item Description</label><input id="a-item_description" placeholder="e.g. Corporate Laptop" /></div>
+        <div class="field"><label>Make</label><input id="a-make" placeholder="e.g. Dell, HP, Lenovo" oninput="applyDefaultsToAssetUnits()" /></div>
+        <div class="field"><label>Model</label><input id="a-model" placeholder="e.g. Latitude 7420" oninput="applyDefaultsToAssetUnits()" /></div>
         <div class="field"><label>Serial Number</label><input id="a-serial_number" placeholder="Serial / Service Tag" /></div>
         <div class="field"><label>Quantity</label><input type="number" id="a-quantity" value="1" min="1" max="100" oninput="syncAssetUnitRows()" /></div>
         <div class="field"><label>Condition</label><select id="a-condition"></select></div>
         <div class="field"><label>Status</label><select id="a-status"></select></div>
-        <div class="field"><label>Site</label><select id="a-site"></select></div>
+        <div class="field"><label>Site</label><select id="a-site" onchange="onAssetSiteChange()"></select></div>
         <div class="field"><label>Location</label><select id="a-location"></select></div>
-        <div class="field"><label>Storage ID</label><select id="a-storage_id"></select></div>
+        <div class="field"><label>Locker / Storage ID</label><select id="a-storage_id"></select></div>
         <div class="field"><label>Assigned To</label><input id="a-assigned_to" /></div>
         <div class="field"><label>Ticket Reference</label><input id="a-ticket_ref" /></div>
         <div class="field"><label>Unit Cost (Optional)</label><input type="number" id="a-cost" min="0" placeholder="e.g. 5000" /></div>
@@ -839,11 +1077,11 @@
       <div id="a-units-wrap" class="hidden" style="margin-top:14px;">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
           <strong style="font-size:13px;" id="a-units-title">Bulk Asset Entries</strong>
-          <button type="button" class="btn btn-outline btn-sm" onclick="applyDefaultsToAssetUnits()">Apply Default Model & Condition to All</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="applyDefaultsToAssetUnits()">Apply Default Make, Model &amp; Condition to All</button>
         </div>
         <div class="table-wrap" style="max-height:220px; overflow-y:auto;">
           <table>
-            <thead><tr><th style="width:38px;">#</th><th>Asset ID</th><th>Make / Model</th><th>Serial Number</th><th>Condition</th></tr></thead>
+            <thead><tr><th style="width:38px;">#</th><th>Asset ID</th><th>Make</th><th>Model</th><th>Serial Number</th><th>Condition</th></tr></thead>
             <tbody id="a-units-tbody"></tbody>
           </table>
         </div>
@@ -857,11 +1095,18 @@
       <div class="modal-header"><span class="modal-title" id="storage-modal-title">Accessory Details</span><button class="btn btn-outline btn-sm" onclick="closeModal('storage-modal')">Close</button></div>
       <input type="hidden" id="s-id" />
       <div class="form-grid">
-        <div class="field"><label>Storage ID</label><select id="s-storage_id"></select></div>
-        <div class="field"><label>Site</label><select id="s-site"></select></div>
+        <div class="field"><label>Site</label><select id="s-site" onchange="onStorageSiteChange()"></select></div>
+        <div class="field"><label>Locker / Storage ID</label><select id="s-storage_id"></select></div>
         <div class="field"><label>Location</label><select id="s-location"></select></div>
-        <div class="field"><label>Category</label><select id="s-category"></select></div>
+        <div class="field"><label>Accessory Category</label><select id="s-category" onchange="onStorageCategoryChange()"></select></div>
         <div class="field"><label>Item Description</label><select id="s-item_description"></select></div>
+        <div class="field">
+          <label>Accessory Batch / Base ID</label>
+          <div style="display:flex; gap:6px;">
+            <input id="s-asset_id" placeholder="e.g. ACC-BD-KBM-001" style="flex:1;" oninput="this.dataset.manual='1'; syncStorageUnitRows()" />
+            <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('s-asset_id').dataset.manual=''; regenerateStorageId()">Auto</button>
+          </div>
+        </div>
         <div class="field"><label>Total Quantity</label><input type="number" id="s-quantity" value="1" min="0" max="100" oninput="syncStorageUnitRows()" /></div>
         <div class="field"><label>Issued / Allocated</label><input type="number" id="s-issued_allocated" value="0" min="0" /></div>
         <div class="field"><label>Minimum Stock</label><input type="number" id="s-minimum_stock" value="1" min="0" /></div>
@@ -999,30 +1244,78 @@
     </div>
   </div>
 
-  <!-- DIGITAL SIGNATURE MODAL (IT Rep & Employee) -->
+  <!-- DIGITAL E-SIGN ON PDF MODAL (IT Rep & Employee) -->
   <div class="modal-backdrop" id="signature-modal">
-    <div class="modal" style="max-width:520px;">
+    <div class="modal sig-modal-box" id="sig-modal-box">
       <div class="modal-header">
         <div>
-          <span class="modal-title" id="sig-modal-title">Digital Signature</span>
+          <span class="modal-title" id="sig-modal-title">E-Sign Allotment Form (PDF)</span>
           <div style="font-size:12px; color:var(--muted);" id="sig-modal-sub"></div>
         </div>
         <button class="btn btn-outline btn-sm" onclick="closeModal('signature-modal')">Close</button>
       </div>
-      <div id="sig-existing-wrap" class="hidden" style="margin-bottom:10px; padding:8px 12px; background:#F8FAFC; border:1px solid var(--border); border-radius:9px;">
-        <div style="font-size:11.5px; color:var(--muted); margin-bottom:4px;">Current Saved Signature:</div>
-        <img id="sig-existing-img" alt="Saved Signature" style="max-height:54px; border:1px solid #E2E8F0; border-radius:6px; background:#fff; padding:4px;" />
-      </div>
-      <div style="margin-bottom:8px;">
-        <canvas id="sig-pad-canvas" width="460" height="160" style="width:100%; height:160px; border:1.5px dashed #94A3B8; border-radius:10px; background:#fff; touch-action:none; cursor:crosshair;"></canvas>
-      </div>
-      <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
-        <button type="button" class="btn btn-outline btn-sm" onclick="clearSigPad()">Clear Pad</button>
-        <label class="btn btn-outline btn-sm" style="cursor:pointer; margin:0;">Upload Image<input type="file" accept="image/png,image/jpeg" onchange="uploadSigImage(this)" style="display:none;" /></label>
-      </div>
-      <div class="modal-footer">
-        <button class="btn btn-outline" onclick="closeModal('signature-modal')">Cancel</button>
-        <button class="btn btn-primary" onclick="saveSignatureModal()">Save Signature</button>
+      <div class="sig-studio" id="sig-studio-grid">
+        <div class="sig-pdf-pane" id="sig-pdf-pane">
+          <div class="sig-pdf-bar">
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span style="font-weight:700; font-size:12.5px; color:var(--navy-dark);">Live Allotment PDF</span>
+              <span class="badge badge-info" id="sig-pdf-status">Preview</span>
+            </div>
+            <div style="display:flex; align-items:center; gap:6px;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="refreshSigPdfPreview()">Refresh PDF</button>
+              <a id="sig-pdf-open-link" href="#" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none;">Open Tab</a>
+            </div>
+          </div>
+          <iframe id="sig-pdf-iframe" title="Allotment Form PDF Preview"></iframe>
+        </div>
+        <div class="sig-controls-pane">
+          <div id="sig-existing-wrap" class="hidden" style="margin-bottom:10px; padding:8px 12px; background:#F8FAFC; border:1px solid var(--border); border-radius:9px;">
+            <div style="font-size:11.5px; color:var(--muted); margin-bottom:4px;">Current Saved Signature:</div>
+            <img id="sig-existing-img" alt="Saved Signature" style="max-height:54px; border:1px solid #E2E8F0; border-radius:6px; background:#fff; padding:4px;" />
+          </div>
+          <div class="sig-tabs" role="tablist">
+            <button type="button" class="sig-tab active" data-sig-tab="type" onclick="switchSigMode('type')">Type E-Sign</button>
+            <button type="button" class="sig-tab" data-sig-tab="draw" onclick="switchSigMode('draw')">Draw</button>
+            <button type="button" class="sig-tab" data-sig-tab="upload" onclick="switchSigMode('upload')">Upload Image</button>
+          </div>
+          <div id="sig-panel-type" class="sig-panel">
+            <div class="form-group" style="margin-bottom:10px;">
+              <label for="sig-typed-name">Signer Full Name</label>
+              <input id="sig-typed-name" type="text" placeholder="Type full name to e-sign..." oninput="renderTypedSigPreview()" />
+            </div>
+            <div class="sig-style-pills" id="sig-style-pills">
+              <button type="button" class="sig-style-pill active" data-sig-style="script" onclick="setTypedSigStyle('script')">Classic Script</button>
+              <button type="button" class="sig-style-pill" data-sig-style="clean" onclick="setTypedSigStyle('clean')">Executive Sans</button>
+              <button type="button" class="sig-style-pill" data-sig-style="stamp" onclick="setTypedSigStyle('stamp')">Verified Stamp</button>
+            </div>
+            <div class="sig-typed-box">
+              <canvas id="sig-typed-canvas" width="440" height="120"></canvas>
+            </div>
+            <div style="font-size:11.5px; color:var(--muted); margin-top:6px;">
+              Generates a clean electronic signature stamped above the signature line on the PDF.
+            </div>
+          </div>
+          <div id="sig-panel-draw" class="sig-panel hidden">
+            <div style="margin-bottom:8px;">
+              <canvas id="sig-pad-canvas" width="460" height="150" style="width:100%; height:150px; border:1.5px dashed #94A3B8; border-radius:10px; background:#fff; touch-action:none; cursor:crosshair;"></canvas>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" onclick="clearSigPad()">Clear Pad</button>
+          </div>
+          <div id="sig-panel-upload" class="sig-panel hidden">
+            <label class="sig-upload-drop">
+              <span style="font-weight:700; color:var(--navy-dark);">Choose PNG or JPEG signature image</span>
+              <span style="font-size:11.5px; color:var(--muted);">Transparent background PNG works best on PDFs</span>
+              <input type="file" id="sig-upload-input" accept="image/png,image/jpeg" onchange="uploadSigImage(this)" style="display:none;" />
+            </label>
+            <div id="sig-upload-preview-wrap" class="hidden" style="margin-top:10px; text-align:center;">
+              <img id="sig-upload-preview" alt="Uploaded Signature" style="max-height:80px; border:1px solid var(--border); border-radius:8px; padding:6px; background:#fff;" />
+            </div>
+          </div>
+          <div class="modal-footer" style="margin-top:16px;">
+            <button class="btn btn-outline" onclick="closeModal('signature-modal')">Done</button>
+            <button class="btn btn-primary" id="sig-save-btn" onclick="saveSignatureModal()">Apply E-Sign to PDF</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -1042,7 +1335,27 @@
     </div>
   </div>
 
-  <div class="toast" id="toast"></div>
+  <!-- CUSTOM ANIMATED UI DIALOG (Replaces browser alert/confirm/prompt) -->
+  <div class="modal-backdrop" id="ui-dialog-backdrop" style="z-index:90;">
+    <div class="modal modal-sm ui-dialog-box" role="dialog" aria-modal="true" aria-labelledby="ui-dlg-title">
+      <div class="ui-dlg-head">
+        <div class="ui-dlg-ico" id="ui-dlg-ico"></div>
+        <div style="flex:1; min-width:0;">
+          <div class="modal-title" id="ui-dlg-title">Notice</div>
+          <div class="ui-dlg-msg" id="ui-dlg-msg"></div>
+        </div>
+      </div>
+      <div class="field hidden" id="ui-dlg-input-wrap" style="margin-top:12px;">
+        <input id="ui-dlg-input" />
+      </div>
+      <div class="modal-footer" style="margin-top:16px; padding-top:12px;">
+        <button type="button" class="btn btn-outline hidden" id="ui-dlg-cancel">Cancel</button>
+        <button type="button" class="btn btn-primary" id="ui-dlg-ok">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
     <script src="/static/js/core.js"></script>
     <script src="/static/js/dashboard.js"></script>

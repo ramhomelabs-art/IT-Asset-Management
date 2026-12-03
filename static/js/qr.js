@@ -73,7 +73,7 @@ function openAssetQr(assetId) {
 
 function bulkPrintAssetQr() {
   const selected = typeof getSelectedAssetRows === 'function' ? getSelectedAssetRows() : [];
-  if (!selected.length) return alert('Select at least 1 IT Asset first.');
+  if (!selected.length) return uiAlert('Select at least 1 IT Asset first.', { title: 'No Selection', tone: 'warn' });
   openQrLabelModal(selected.map(a => ({
     code: a.asset_id,
     qrValue: `ASSET:${a.asset_id}`,
@@ -129,7 +129,7 @@ function printQrLabels() {
   const grid = document.getElementById('qr-labels-grid');
   if (!grid) return;
   const w = window.open('', '_blank', 'width=900,height=700');
-  if (!w) return alert('Allow popups to print labels.');
+  if (!w) return uiAlert('Allow popups to print labels.', { title: 'Popup Blocked', tone: 'warn' });
   w.document.write(`<!doctype html><html><head><title>QR & Barcode Labels</title><style>
     body { font-family: 'Segoe UI', system-ui, sans-serif; margin: 16px; }
     .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
@@ -176,7 +176,7 @@ async function toggleAuditCamera() {
     return;
   }
   if (!('BarcodeDetector' in window)) {
-    return alert('Live camera barcode scanning requires Chrome/Edge with BarcodeDetector support. You can still use a USB barcode/QR scanner or type the ID in the Scan box.');
+    return uiAlert('Live camera barcode scanning requires Chrome/Edge with BarcodeDetector support. You can still use a USB barcode/QR scanner or type the ID in the Scan box.', { title: 'Camera Scanner Unsupported', tone: 'info' });
   }
   try {
     auditCamStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
@@ -201,6 +201,6 @@ async function toggleAuditCamera() {
       } catch (_) {}
     }, 500);
   } catch (e) {
-    alert('Could not access camera: ' + e.message);
+    uiAlert('Could not access camera: ' + e.message, { title: 'Camera Error', tone: 'error' });
   }
 }

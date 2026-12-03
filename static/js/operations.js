@@ -82,13 +82,13 @@
     async function auditSelected() {
       if (auditMode === 'accessories') {
         const sids = Array.from(document.querySelectorAll('.audit-acc-chk:checked')).map(c => Number(c.value));
-        if (!sids.length) { alert('Select at least one accessory to audit.'); return; }
+        if (!sids.length) { uiAlert('Select at least one accessory to audit.', { title: 'No Selection', tone: 'warn' }); return; }
         await api('/api/audit/verify', { method: 'POST', body: JSON.stringify({ storage_ids: sids }) });
         toast(`Audited ${sids.length} selected accessory record(s)`);
         await Promise.all([loadAudit(), loadStorage(), loadDashboard(), loadAlerts()]);
       } else {
         const ids = Array.from(document.querySelectorAll('.audit-chk:checked')).map(c => Number(c.value));
-        if (!ids.length) { alert('Select at least one asset to audit.'); return; }
+        if (!ids.length) { uiAlert('Select at least one asset to audit.', { title: 'No Selection', tone: 'warn' }); return; }
         await api('/api/audit/verify', { method: 'POST', body: JSON.stringify({ asset_ids: ids }) });
         toast(`Audited ${ids.length} selected asset(s)`);
         await Promise.all([loadAudit(), loadAssets(), loadDashboard(), loadAlerts()]);
@@ -140,7 +140,7 @@
         l.timestamp || '', `<strong>${l.record_id || '—'}</strong>`, statusBadge(l.action), l.staff_name || '—', l.summary || ''
       ]);
       sectionHistoryState = { cols, rows };
-      document.getElementById('sh-modal-title').textContent = 'Standby Loan & Return History';
+      document.getElementById('sh-modal-title').textContent = 'Standby Asset & Return History';
       document.getElementById('sh-modal-sub').textContent = `${rows.length} logged standby event(s) including returned items`;
       document.getElementById('sh-modal-search').value = '';
       document.getElementById('sh-modal-head').innerHTML = `<tr>${cols.map(c => `<th>${c}</th>`).join('')}</tr>`;
@@ -183,7 +183,7 @@
         await api(`/api/movements/${movId}/review`, { method: 'POST', body: JSON.stringify({ decision }) });
         toast(`Movement ${decision.toLowerCase()}`);
         await Promise.all([loadMovements(), loadAssets(), loadStorage(), loadApprovals(), loadDashboard(), loadAlerts()]);
-      } catch (e) { alert(e.message); }
+      } catch (e) { uiAlert(e.message); }
     }
 
     function openDcEmailModal(idx) {
@@ -224,6 +224,7 @@
     }
 
     async function copyDcEmailHtml() {
+      const btn = _pendingClickBtn;
       const el = document.getElementById('dc-email-preview');
       try {
         await navigator.clipboard.write([
@@ -232,9 +233,11 @@
             'text/plain': new Blob([el.innerText], { type: 'text/plain' }),
           })
         ]);
+        if (btn) finishButtonSuccess(btn, 'Copied!');
         toast('Copied formatted email & table for Outlook');
       } catch (_) {
         await navigator.clipboard.writeText(el.innerText);
+        if (btn) finishButtonSuccess(btn, 'Copied!');
         toast('Copied email text to clipboard');
       }
     }
@@ -348,13 +351,11 @@
       fd.append('reason', document.getElementById('m-reason').value);
       const doc = document.getElementById('m-doc_file').files[0]; if (doc) fd.append('doc_file', doc);
       try {
-        const res = await fetch('/api/movements', { method: 'POST', body: fd });
-        const d = await res.json();
-        if (!res.ok) throw new Error(d.error || 'Movement failed');
+        const d = await api('/api/movements', { method: 'POST', body: fd });
         closeModal('movement-modal');
         toast(d.pending_approval ? 'Movement submitted for Admin approval' : 'Movement completed & stock updated');
         await Promise.all([loadMovements(), loadAssets(), loadStorage(), loadDashboard(), loadAlerts()]);
-      } catch (e) { alert(e.message); }
+      } catch (e) { uiAlert(e.message); }
     }
 
     async function loadHandovers() {
@@ -428,13 +429,13 @@
         const res = await api(id ? `/api/handovers/${id}` : '/api/handovers', { method: id ? 'PUT' : 'POST', body: JSON.stringify(payload) });
         closeModal('handover-modal'); toast(res.pending_approval ? 'Handover submitted for approval' : 'Handover saved');
         await Promise.all([loadHandovers(), loadDashboard(), loadAlerts()]);
-      } catch (e) { alert(e.message); }
+      } catch (e) { uiAlert(e.message); }
     }
 
     async function deleteHandover(id) {
-      if (!confirm('Delete this handover entry?')) return;
+      if (!(await uiConfirm('Delete this handover entry?', { title: 'Delete Handover', okText: 'Delete' }))) return;
       try { await api(`/api/handovers/${id}`, { method: 'DELETE' }); toast('Handover deleted'); await Promise.all([loadHandovers(), loadDashboard()]); }
-      catch (e) { alert(e.message); }
+      catch (e) { uiAlert(e.message); }
     }
 
     let approvalTab = 'Pending';
@@ -480,12 +481,17 @@
     }
 
     async function decideApproval(id, decision) {
-      const note = decision === 'Rejected' ? (prompt('Rejection reason (optional):') || '') : '';
+      let note = '';
+      if (decision === 'Rejected') {
+        const res = await uiPrompt('Enter a rejection reason (optional):', { title: 'Reject Request', placeholder: 'Reason for rejection...', okText: 'Reject', tone: 'warn' });
+        if (res === null) return;
+        note = res;
+      }
       try {
         await api(`/api/approvals/${id}/decide`, { method: 'POST', body: JSON.stringify({ decision, note }) });
         toast(`Request ${decision}`);
         await Promise.all([loadApprovals(), loadAlerts(), loadDashboard(), loadAssets(), loadStorage(), loadHandovers()]);
-      } catch (e) { alert(e.message); }
+      } catch (e) { uiAlert(e.message); }
     }
 
     async function loadHistory() {
@@ -579,7 +585,7 @@
         await api('/api/settings/audit', { method: 'POST', body: JSON.stringify({ audit_interval_days: days, audit_interval_label: label }) });
         toast(`Audit interval set to ${label}`);
         await Promise.all([loadAudit(), loadAssets(), loadDashboard(), loadAlerts()]);
-      } catch (e) { alert(e.message); }
+      } catch (e) { uiAlert(e.message); }
     }
 
     async function loadAllotmentTemplateInfo() {
@@ -596,26 +602,141 @@
 
     async function uploadAllotmentTemplate() {
       const fi = document.getElementById('tpl-file-input');
-      if (!fi || !fi.files.length) return alert('Select a .docx Word template file first.');
+      if (!fi || !fi.files.length) return uiAlert('Select a .docx Word template file first.', { title: 'No File Selected', tone: 'warn' });
       const fd = new FormData();
       fd.append('file', fi.files[0]);
       try {
-        const res = await fetch('/api/settings/allotment-template', { method: 'POST', body: fd });
-        const d = await res.json();
-        if (!res.ok) throw new Error(d.error || 'Upload failed');
+        const d = await api('/api/settings/allotment-template', { method: 'POST', body: fd });
         fi.value = '';
         toast(`Template updated: ${d.filename}`);
         await loadAllotmentTemplateInfo();
-      } catch (e) { alert(e.message); }
+      } catch (e) { uiAlert(e.message); }
     }
 
     async function removeAllotmentTemplate() {
-      if (!confirm('Remove the custom Word template and revert to the default template?')) return;
+      if (!(await uiConfirm('Remove the custom Word template and revert to the default template?', { title: 'Remove Template', okText: 'Remove' }))) return;
       try {
         await api('/api/settings/allotment-template', { method: 'DELETE' });
         toast('Custom template removed');
         await loadAllotmentTemplateInfo();
-      } catch (e) { alert(e.message); }
+      } catch (e) { uiAlert(e.message); }
+    }
+
+    function renderAssetIdSettings() {
+      const cfg = state.assetIdConfig || {};
+      const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+      setVal('set-aid-prefix', cfg.prefix || 'AST');
+      setVal('set-aid-acc-prefix', cfg.accessory_prefix || 'ACC');
+      setVal('set-aid-sep', cfg.separator !== undefined ? cfg.separator : '-');
+      setVal('set-aid-digits', String(cfg.digits || 3));
+      const incSite = document.getElementById('set-aid-inc-site');
+      if (incSite) incSite.checked = cfg.include_site !== false;
+      const incCat = document.getElementById('set-aid-inc-cat');
+      if (incCat) incCat.checked = cfg.include_category !== false;
+
+      const sites = getAllKnownSites();
+      const sGrid = document.getElementById('set-site-codes-grid');
+      if (sGrid) {
+        const sCodes = cfg.site_codes || {};
+        sGrid.innerHTML = sites.map(s => {
+          const def = sCodes[s] || s.replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase();
+          return `<span style="font-size:12px;font-weight:600;">${s}</span><input class="aid-site-code" data-site="${s.replace(/"/g, '&quot;')}" value="${def}" maxlength="8" oninput="updateAssetIdPreview()" style="padding:5px 8px;text-transform:uppercase;" />`;
+        }).join('') || '<span style="font-size:12px;color:var(--muted);">No sites configured</span>';
+      }
+
+      const allCats = Array.from(new Set([
+        ...(state.lists['Category'] || []).map(x => x.value),
+        ...(state.lists['Accessory Category'] || []).map(x => x.value),
+      ]));
+      const cGrid = document.getElementById('set-cat-codes-grid');
+      if (cGrid) {
+        const cCodes = cfg.category_codes || {};
+        cGrid.innerHTML = allCats.map(c => {
+          const def = cCodes[c] || c.replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase();
+          return `<span style="font-size:12px;font-weight:600;">${c}</span><input class="aid-cat-code" data-cat="${c.replace(/"/g, '&quot;')}" value="${def}" maxlength="8" oninput="updateAssetIdPreview()" style="padding:5px 8px;text-transform:uppercase;" />`;
+        }).join('');
+      }
+      updateAssetIdPreview();
+    }
+
+    function readAssetIdConfigForm() {
+      const site_codes = {};
+      document.querySelectorAll('.aid-site-code').forEach(el => {
+        if (el.dataset.site) site_codes[el.dataset.site] = (el.value || '').trim().toUpperCase();
+      });
+      const category_codes = {};
+      document.querySelectorAll('.aid-cat-code').forEach(el => {
+        if (el.dataset.cat) category_codes[el.dataset.cat] = (el.value || '').trim().toUpperCase();
+      });
+      return {
+        prefix: (document.getElementById('set-aid-prefix')?.value || 'AST').trim().toUpperCase(),
+        accessory_prefix: (document.getElementById('set-aid-acc-prefix')?.value || 'ACC').trim().toUpperCase(),
+        separator: document.getElementById('set-aid-sep')?.value ?? '-',
+        digits: Number(document.getElementById('set-aid-digits')?.value || 3),
+        include_site: !!document.getElementById('set-aid-inc-site')?.checked,
+        include_category: !!document.getElementById('set-aid-inc-cat')?.checked,
+        site_codes,
+        category_codes,
+      };
+    }
+
+    function updateAssetIdPreview() {
+      const cfg = readAssetIdConfigForm();
+      const firstSite = Object.keys(cfg.site_codes)[0] || 'Bidadi - Plant';
+      const firstCat = Object.keys(cfg.category_codes)[0] || 'Laptop';
+      const sCode = cfg.site_codes[firstSite] || 'BD';
+      const cCode = cfg.category_codes[firstCat] || 'LPT';
+      const parts = [cfg.prefix || 'AST'];
+      if (cfg.include_site) parts.push(sCode);
+      if (cfg.include_category) parts.push(cCode);
+      const preview = `${parts.join(cfg.separator)}${cfg.separator}${'1'.padStart(cfg.digits, '0')}`;
+      const el = document.getElementById('set-aid-preview');
+      if (el) el.textContent = preview;
+    }
+
+    async function saveAssetIdConfig() {
+      try {
+        const cfg = readAssetIdConfigForm();
+        const res = await api('/api/settings/asset-id-config', { method: 'POST', body: JSON.stringify(cfg) });
+        state.assetIdConfig = res.config || cfg;
+        toast('Asset ID generation rules saved');
+      } catch (e) { uiAlert(e.message); }
+    }
+
+    function renderSiteMappingsSettings() {
+      const sel = document.getElementById('set-map-site');
+      if (!sel) return;
+      const prev = sel.value;
+      const sites = getAllKnownSites();
+      sel.innerHTML = sites.map(s => `<option value="${s}">${s}</option>`).join('');
+      if (prev && sites.includes(prev)) sel.value = prev;
+      loadSiteMappingFields();
+    }
+
+    function loadSiteMappingFields() {
+      const site = document.getElementById('set-map-site')?.value || '';
+      const entry = (state.siteMappings || {})[site] || {};
+      const locsEl = document.getElementById('set-map-locations');
+      const locksEl = document.getElementById('set-map-lockers');
+      if (locsEl) locsEl.value = (entry.locations || []).join(', ');
+      if (locksEl) locksEl.value = (entry.lockers || []).join(', ');
+    }
+
+    async function saveSiteMapping() {
+      const site = document.getElementById('set-map-site')?.value || '';
+      if (!site) return uiAlert('Select a site first.', { title: 'Site Required', tone: 'warn' });
+      const splitCsv = (v) => String(v || '').split(',').map(x => x.trim()).filter(Boolean);
+      const next = { ...(state.siteMappings || {}) };
+      next[site] = {
+        locations: splitCsv(document.getElementById('set-map-locations')?.value),
+        lockers: splitCsv(document.getElementById('set-map-lockers')?.value),
+      };
+      try {
+        const res = await api('/api/settings/site-mappings', { method: 'POST', body: JSON.stringify(next) });
+        state.siteMappings = res.mappings || next;
+        await loadLists();
+        toast(`Saved locations & lockers for ${site}`);
+      } catch (e) { uiAlert(e.message); }
     }
 
     function renderListsSettings() {
@@ -624,23 +745,24 @@
       const sel = document.getElementById('new-list-name');
       if (sel) {
         const prev = sel.value;
-        const names = Object.keys(state.lists || {}).sort();
+        const stdLists = ['Accessory Category', 'Assign Type', 'Category', 'Condition', 'Disposal Method', 'Item Description', 'Location', 'Scrap Reason', 'Site', 'Staff', 'Status', 'Storage ID', 'Storage Location'];
+        const names = Array.from(new Set([...stdLists, ...Object.keys(state.lists || {})])).sort();
         sel.innerHTML = names.map(n => `<option value="${n}">${n}</option>`).join('');
         if (prev && names.includes(prev)) sel.value = prev;
       }
       document.getElementById('lists-grid').innerHTML = Object.entries(state.lists).map(([k, items]) => `
-        <div class="card"><div class="card-header"><span class="card-title">${k}</span><span class="card-sub">${items.length}</span></div><div>${items.map(i => `<span class="chip">${i.value} <button onclick="deleteListItem(${i.id})">×</button></span>`).join('')}</div></div>
+        <div class="card"><div class="card-header"><span class="card-title">${k === 'Category' ? 'IT Asset Category' : k}</span><span class="card-sub">${items.length}</span></div><div>${items.map(i => `<span class="chip">${i.value} <button onclick="deleteListItem(${i.id})">×</button></span>`).join('')}</div></div>
       `).join('');
     }
 
     async function addListItem() {
       try { await api('/api/lists', { method: 'POST', body: JSON.stringify({ list_name: document.getElementById('new-list-name').value, value: document.getElementById('new-list-value').value }) }); document.getElementById('new-list-value').value = ''; await loadLists(); renderListsSettings(); toast('Option added'); }
-      catch (e) { alert(e.message); }
+      catch (e) { uiAlert(e.message); }
     }
 
     async function deleteListItem(id) {
       try { await api(`/api/lists/${id}`, { method: 'DELETE' }); await loadLists(); renderListsSettings(); toast('Option removed'); }
-      catch (e) { alert(e.message); }
+      catch (e) { uiAlert(e.message); }
     }
 
     async function loadRbacAndUsers() {
@@ -692,7 +814,7 @@
         toast('User profile updated');
         await loadLists();
         loadRbacAndUsers();
-      } catch (e) { alert(e.message); }
+      } catch (e) { uiAlert(e.message); }
     }
 
     function renderRbacMatrix() {
@@ -716,7 +838,7 @@
         await api('/api/rbac/roles', { method: 'POST', body: JSON.stringify({ name: document.getElementById('role-new-name').value, description: document.getElementById('role-new-desc').value }) });
         document.getElementById('role-new-name').value = ''; document.getElementById('role-new-desc').value = '';
         toast('Role created'); loadRbacAndUsers();
-      } catch (e) { alert(e.message); }
+      } catch (e) { uiAlert(e.message); }
     }
 
     async function saveRbacPermissions() {
@@ -728,7 +850,7 @@
         permissions[pk][act] = cb.checked;
       });
       try { await api(`/api/rbac/roles/${encodeURIComponent(rname)}/permissions`, { method: 'PUT', body: JSON.stringify({ permissions }) }); toast(`Permissions saved for ${rname}`); loadRbacAndUsers(); }
-      catch (e) { alert(e.message); }
+      catch (e) { uiAlert(e.message); }
     }
 
     async function createUser() {
@@ -738,24 +860,139 @@
         toast('User created & Staff list updated');
         await loadLists();
         loadRbacAndUsers();
-      } catch (e) { alert(e.message); }
+      } catch (e) { uiAlert(e.message); }
     }
 
     async function updateUserRole(uid, role) {
       try { await api(`/api/users/${uid}/role`, { method: 'PUT', body: JSON.stringify({ role }) }); toast('User role updated'); }
-      catch (e) { alert(e.message); }
+      catch (e) { uiAlert(e.message); }
     }
 
-    async function resetUserPw(uid, uname) {
-      const pw = prompt(`New password for ${uname}:`); if (!pw) return;
-      try { await api(`/api/users/${uid}/reset-password`, { method: 'POST', body: JSON.stringify({ new_password: pw }) }); toast('Password reset'); }
-      catch (e) { alert(e.message); }
+    function _resetPwToggleVisibility(inputId) {
+      const inp = document.getElementById(inputId);
+      const tog = inp?.parentElement?.querySelector('.pw-toggle');
+      if (inp) { inp.type = 'password'; inp.value = ''; }
+      if (tog) {
+        tog.classList.remove('is-visible');
+        tog.setAttribute('aria-pressed', 'false');
+        tog.setAttribute('aria-label', 'Show password');
+        tog.title = 'Show password';
+      }
+    }
+
+    function goResetPwStep(step) {
+      const s1 = document.getElementById('rpw-step-1');
+      const s2 = document.getElementById('rpw-step-2');
+      const p1 = document.getElementById('rpw-pill-1');
+      const p2 = document.getElementById('rpw-pill-2');
+      const line = document.getElementById('rpw-line-fill');
+      clearInlineErr('rpw-err-1');
+      clearInlineErr('rpw-err-2');
+      if (step === 1) {
+        s2.classList.add('hidden');
+        s1.classList.remove('hidden');
+        p1.className = 'rpw-step-pill active';
+        p1.querySelector('.rpw-step-num').textContent = '1';
+        p2.className = 'rpw-step-pill';
+        if (line) line.style.width = '0%';
+        setTimeout(() => document.getElementById('rpw-current')?.focus(), 40);
+      } else {
+        s1.classList.add('hidden');
+        s2.classList.remove('hidden');
+        p1.className = 'rpw-step-pill done';
+        p1.querySelector('.rpw-step-num').innerHTML = '&#10003;';
+        p2.className = 'rpw-step-pill active';
+        if (line) line.style.width = '100%';
+        setTimeout(() => document.getElementById('rpw-new')?.focus(), 40);
+      }
+    }
+
+    function resetUserPw(uid, uname) {
+      document.getElementById('rpw-uid').value = uid;
+      document.getElementById('rpw-uname').value = uname;
+      document.getElementById('rpw-title').textContent = `Reset Password — ${uname}`;
+      const isSelf = state.user && state.user.username === uname;
+      document.getElementById('rpw-sub').textContent = isSelf
+        ? `Enter your current password for ${uname} first`
+        : `Enter current password for ${uname} (or Admin password) to continue`;
+      ['rpw-current', 'rpw-new', 'rpw-confirm'].forEach(_resetPwToggleVisibility);
+      const hint = document.getElementById('rpw-match-hint');
+      if (hint) hint.textContent = '';
+      goResetPwStep(1);
+      openModal('reset-pw-modal');
+    }
+
+    async function verifyResetCurrentPassword() {
+      const uid = document.getElementById('rpw-uid').value;
+      const curPw = document.getElementById('rpw-current').value || '';
+      clearInlineErr('rpw-err-1');
+      if (!curPw) {
+        showInlineErr('rpw-err-1', 'Please enter the current password', '#reset-pw-modal .modal');
+        return;
+      }
+      try {
+        await api(`/api/users/${uid}/verify-current-password`, {
+          method: 'POST',
+          body: JSON.stringify({ current_password: curPw }),
+        });
+        goResetPwStep(2);
+      } catch (e) {
+        showInlineErr('rpw-err-1', e.message, '#reset-pw-modal .modal');
+      }
+    }
+
+    function updateResetPwMatchHint() {
+      const pw = document.getElementById('rpw-new')?.value || '';
+      const cf = document.getElementById('rpw-confirm')?.value || '';
+      const hint = document.getElementById('rpw-match-hint');
+      if (!hint) return;
+      if (!pw && !cf) { hint.textContent = ''; return; }
+      if (pw.length < 4) {
+        hint.style.color = '#B45309';
+        hint.textContent = 'Enter at least 4 characters';
+      } else if (!cf) {
+        hint.style.color = 'var(--muted)';
+        hint.textContent = 'Re-enter new password to confirm';
+      } else if (pw === cf) {
+        hint.style.color = '#047857';
+        hint.textContent = 'Passwords match';
+      } else {
+        hint.style.color = '#B91C1C';
+        hint.textContent = 'Passwords do not match';
+      }
+    }
+
+    async function submitResetUserPassword() {
+      const uid = document.getElementById('rpw-uid').value;
+      const uname = document.getElementById('rpw-uname').value;
+      const curPw = document.getElementById('rpw-current').value || '';
+      const newPw = document.getElementById('rpw-new').value || '';
+      const confPw = document.getElementById('rpw-confirm').value || '';
+      clearInlineErr('rpw-err-2');
+      if (newPw.length < 4) {
+        showInlineErr('rpw-err-2', 'New password must be at least 4 characters', '#reset-pw-modal .modal');
+        return;
+      }
+      if (newPw !== confPw) {
+        showInlineErr('rpw-err-2', 'New password and confirmation do not match', '#reset-pw-modal .modal');
+        return;
+      }
+      try {
+        await api(`/api/users/${uid}/reset-password`, {
+          method: 'POST',
+          body: JSON.stringify({ current_password: curPw, new_password: newPw }),
+        });
+        closeModal('reset-pw-modal');
+        toast(`Password updated for ${uname}`, 'success');
+      } catch (e) {
+        showInlineErr('rpw-err-2', e.message, '#reset-pw-modal .modal');
+      }
     }
 
     async function deleteUser(uid) {
-      if (!confirm('Delete this user?')) return;
+      if (!(await uiConfirm('Delete this user account? This cannot be undone.', { title: 'Delete User', okText: 'Delete' }))) return;
       try { await api(`/api/users/${uid}`, { method: 'DELETE' }); toast('User deleted'); loadRbacAndUsers(); }
-      catch (e) { alert(e.message); }
+      catch (e) { uiAlert(e.message); }
     }
 
     init();

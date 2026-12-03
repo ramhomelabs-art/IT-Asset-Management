@@ -1,0 +1,16 @@
+.git
+.github
+.venv
+venv
+__pycache__
+*.py[cod]
+*.db
+*.db-wal
+*.db-shm
+.env
+*.log
+backups
+uploads
+*.bat
+.DS_Store
+Thumbs.db
