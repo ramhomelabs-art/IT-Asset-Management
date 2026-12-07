@@ -41,8 +41,8 @@ function renderStorage() {
       <td>${statusBadge(s.stock_status)}</td><td>${s.condition || ''}</td><td>${s.created_by || 'admin'}</td>
       <td><div class="actions-cell">
         <button class="btn btn-outline btn-sm" onclick="openAccDetailModal(${s.id})">Units</button>
-        ${canW && (s.available_stock > 0 || isFaulty) ? `<button class="btn btn-primary btn-sm" onclick="openAssignModal('storage', ${s.id}, '${s.storage_id} - ${s.item_description || ''}', ${s.available_stock || s.quantity || 1}, ${isFaulty})">Assign</button>` : ''}
-        ${canW && ownerOk ? `<button class="btn btn-outline btn-sm" onclick='openStorageModal(${JSON.stringify(s)})'>Edit</button>` : '<span class="locked-pill">Read-Only</span>'}
+        ${canW && (s.available_stock > 0 || isFaulty) ? `<button class="btn btn-primary btn-sm" onclick="openAssignById('storage', ${s.id})">Assign</button>` : ''}
+        ${canW && ownerOk ? `<button class="btn btn-outline btn-sm" onclick="openStorageModal(${s.id})">Edit</button>` : '<span class="locked-pill">Read-Only</span>'}
         ${canD && ownerOk ? `<button class="btn btn-danger btn-sm" onclick="deleteStorage(${s.id})">Delete</button>` : ''}
       </div></td>
     </tr>`;
@@ -273,6 +273,7 @@ function onStorageCategoryChange(preserveDesc = null) {
 }
 
 async function openStorageModal(s = null) {
+  if (typeof s === 'number') s = (state.storage || []).find(x => x.id === s) || null;
   document.getElementById('storage-modal-title').textContent = s ? `Edit ${s.storage_id}` : 'Add Accessory';
   document.getElementById('s-id').value = s?.id || '';
   const aidEl = document.getElementById('s-asset_id');

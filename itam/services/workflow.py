@@ -89,7 +89,7 @@ def _require_step_up_if_enabled(actor):
 
 
 def _next_uid(db, prefix, table):
-    yr = datetime.datetime.utcnow().year
+    yr = datetime.datetime.now(datetime.timezone.utc).year
     row = db.execute(f"SELECT COALESCE(MAX(id), 0) AS mx FROM {table}").fetchone()
     seq = (row["mx"] if row else 0) + 1
     return f"{prefix}-{yr}-{seq:06d}"

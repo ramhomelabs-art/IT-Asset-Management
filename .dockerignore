@@ -11,6 +11,7 @@ __pycache__
 *.log
 backups
 uploads
+vault
 *.bat
 .DS_Store
 Thumbs.db

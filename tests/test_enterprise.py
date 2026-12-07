@@ -324,11 +324,14 @@ class EnterpriseWorkflowTests(unittest.TestCase):
         c_aud, _ = self._login_client("auditor1")
 
         # Verify DB triggers block UPDATE and DELETE on audit_logs
-        with sqlite3.connect(self.db_path) as conn:
+        conn = sqlite3.connect(self.db_path)
+        try:
             with self.assertRaises(sqlite3.IntegrityError):
                 conn.execute("UPDATE audit_logs SET result = 'TAMPERED' WHERE id = 1")
             with self.assertRaises(sqlite3.IntegrityError):
                 conn.execute("DELETE FROM audit_logs WHERE id = 1")
+        finally:
+            conn.close()
 
         # Hash chain valid
         ch = c_aud.get("/api/v1/audit/verify-chain").get_json()

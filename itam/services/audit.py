@@ -13,7 +13,7 @@ from itam.security import audit_logger, client_ip
 
 
 def utc_now_str():
-    return datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def display_local_ts():
@@ -33,7 +33,7 @@ class AuditService:
 
     @staticmethod
     def _next_audit_uid(db):
-        yr = datetime.datetime.utcnow().year
+        yr = datetime.datetime.now(datetime.timezone.utc).year
         row = db.execute("SELECT COALESCE(MAX(id), 0) AS mx FROM audit_logs").fetchone()
         seq = (row["mx"] if row else 0) + 1
         return f"AUD-{yr}-{seq:07d}"

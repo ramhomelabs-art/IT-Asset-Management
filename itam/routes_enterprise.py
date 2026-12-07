@@ -156,7 +156,7 @@ def v1_sso_callback():
     session["login_time"] = now_iso
     session["auth_method"] = "Corporate SSO"
     session["mfa_verified"] = mfa_ok
-    session["auth_time"] = int(claims.get("auth_time") or datetime.datetime.utcnow().timestamp())
+    session["auth_time"] = int(claims.get("auth_time") or datetime.datetime.now(datetime.timezone.utc).timestamp())
     ensure_csrf_token()
 
     actor = get_actor_context(db)
@@ -1087,7 +1087,7 @@ def v1_export_audit_report():
         params,
     ).fetchall()
 
-    yr = datetime.datetime.utcnow().year
+    yr = datetime.datetime.now(datetime.timezone.utc).year
     cnt = db.execute("SELECT COALESCE(MAX(id), 0) FROM audit_report_exports").fetchone()[0] + 1
     report_uid = f"AUDRPT-{yr}-{cnt:05d}"
     headers = ["Allocation ID", "Asset ID", "Serial Number", "Employee", "Employee ID", "Department", "IT Approver", "Approval Date (UTC)", "Acknowledgement Date (UTC)", "Document ID", "Version", "SHA-256", "Status"]

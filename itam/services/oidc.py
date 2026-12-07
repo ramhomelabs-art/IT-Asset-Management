@@ -121,7 +121,7 @@ class EntraOIDCService:
         groups = claims.get("groups") or []
         amr = [str(x).lower() for x in (claims.get("amr") or [])]
         mfa_ok = "mfa" in amr or "ngcmfa" in amr
-        now_utc = datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+        now_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
         row = None
         if oid:

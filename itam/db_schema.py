@@ -113,7 +113,7 @@ def init_enterprise_schema(conn):
     _ensure_col(cur, "assets", "deleted_at", "TEXT DEFAULT NULL")
 
     # Backfill UUIDs & employee IDs for existing rows
-    now_utc = datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+    now_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     for u in cur.execute("SELECT id, user_uuid, employee_id FROM users").fetchall():
         if not u["user_uuid"] or not u["employee_id"]:
             cur.execute(

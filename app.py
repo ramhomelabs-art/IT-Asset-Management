@@ -12,6 +12,7 @@ Flask + SQLite backend with:
 
 import csv
 import datetime
+import html
 import io
 import json
 import os
@@ -55,6 +56,8 @@ BACKUP_DIR = os.environ.get("IT_BACKUP_DIR", os.path.join(BASE_DIR, "backups"))
 os.makedirs(BACKUP_DIR, exist_ok=True)
 UPLOAD_DIR = os.environ.get("IT_UPLOAD_DIR", os.path.join(BASE_DIR, "uploads"))
 os.makedirs(UPLOAD_DIR, exist_ok=True)
+EWASTE_CERT_DIR = os.path.join(UPLOAD_DIR, "ewaste_certs")
+os.makedirs(EWASTE_CERT_DIR, exist_ok=True)
 ALLOWED_EXTS = {".pdf", ".png", ".jpg", ".jpeg", ".webp", ".eml", ".msg", ".txt"}
 EXCEL_SEED_PATH = os.path.join(os.path.dirname(BASE_DIR), "IT_Inventory_Dashboard (5).xlsx")
 DEFAULT_ADMIN_PW = os.environ.get("IT_ADMIN_PASSWORD", "IT@2026")
@@ -78,6 +81,9 @@ ALL_PAGES = [
 ]
 
 app = Flask(__name__)
+if os.environ.get("IT_TRUST_PROXY", "0") == "1" or cfg.APP_ENV == "production":
+    from werkzeug.middleware.proxy_fix import ProxyFix
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_port=1)
 app.secret_key = cfg.SECRET_KEY
 app.config["PERMANENT_SESSION_LIFETIME"] = datetime.timedelta(hours=12)
 app.config["TEMPLATES_AUTO_RELOAD"] = cfg.TEMPLATES_AUTO_RELOAD
@@ -383,6 +389,15 @@ def init_db():
     _ensure_col(cur, "assets", "amc_vendor", "TEXT DEFAULT ''")
     _ensure_col(cur, "assets", "employee_signature_b64", "TEXT DEFAULT ''")
     _ensure_col(cur, "assets", "employee_signed_at", "TEXT DEFAULT ''")
+    _ensure_col(cur, "assets", "disposal_date", "TEXT DEFAULT ''")
+    _ensure_col(cur, "assets", "disposal_buyer", "TEXT DEFAULT ''")
+    _ensure_col(cur, "assets", "disposal_sale_value", "TEXT DEFAULT ''")
+    _ensure_col(cur, "assets", "disposal_invoice_ref", "TEXT DEFAULT ''")
+    _ensure_col(cur, "assets", "ewaste_cert_no", "TEXT DEFAULT ''")
+    _ensure_col(cur, "assets", "ewaste_recycler_auth", "TEXT DEFAULT ''")
+    _ensure_col(cur, "assets", "ewaste_norm", "TEXT DEFAULT 'E-Waste (Management) Rules, 2022 (CPCB Form-6)'")
+    _ensure_col(cur, "assets", "ewaste_weight_kg", "TEXT DEFAULT ''")
+    _ensure_col(cur, "assets", "ewaste_cert_file", "TEXT DEFAULT ''")
     _ensure_col(cur, "assets", "it_signature_b64", "TEXT DEFAULT ''")
     _ensure_col(cur, "assets", "it_signed_by", "TEXT DEFAULT ''")
     _ensure_col(cur, "assets", "it_signed_at", "TEXT DEFAULT ''")
@@ -989,7 +1004,7 @@ def auth_login():
     session["login_time"] = now_iso
     session["auth_method"] = "Local Password"
     session["mfa_verified"] = False
-    session["auth_time"] = int(datetime.datetime.utcnow().timestamp())
+    session["auth_time"] = int(datetime.datetime.now(datetime.timezone.utc).timestamp())
     ensure_csrf_token()
 
     actor = get_actor_context(db)
@@ -4627,6 +4642,166 @@ def export_excel():
     wb.save(buf)
     buf.seek(0)
     return send_file(buf, as_attachment=True, download_name=f"IT_Inventory_Export_{datetime.date.today()}.xlsx")
+
+
+@app.route("/api/scrap/<int:item_id>/dispose", methods=["POST"])
+@require_perm("scrap", "write")
+def dispose_scrap_asset(item_id):
+    db = get_db()
+    row = db.execute("SELECT * FROM assets WHERE id = ?", (item_id,)).fetchone()
+    if not row:
+        return jsonify({"error": "Scrap asset not found"}), 404
+    old_d = dict(row)
+    if old_d.get("status") != "Scrap":
+        return jsonify({"error": "Only scrapped assets can be disposed"}), 400
+    data = request.get_json(force=True) or {}
+    now_iso = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    today_str = datetime.date.today().strftime("%Y-%m-%d")
+    method = (data.get("disposal_method") or old_d.get("disposal_method") or "E-Waste Recycled").strip()
+    status_val = (data.get("disposal_status") or ("Disposed - Sold" if method == "Sold" else "Disposed - E-Waste Certified")).strip()
+    disposal_date = (data.get("disposal_date") or today_str).strip()
+    buyer = (data.get("disposal_buyer") or "").strip()
+    sale_value = (data.get("disposal_sale_value") or "").strip()
+    invoice_ref = (data.get("disposal_invoice_ref") or "").strip()
+    cert_no = (data.get("ewaste_cert_no") or "").strip()
+    recycler_auth = (data.get("ewaste_recycler_auth") or "").strip()
+    ewaste_norm = (data.get("ewaste_norm") or "E-Waste (Management) Rules, 2022 (CPCB Form-6)").strip()
+    weight_kg = (data.get("ewaste_weight_kg") or "").strip()
+    remarks = (data.get("remarks") if data.get("remarks") is not None else old_d.get("remarks") or "").strip()
+
+    db.execute(
+        """
+        UPDATE assets SET
+            disposal_method = ?, disposal_status = ?, disposal_date = ?,
+            disposal_buyer = ?, disposal_sale_value = ?, disposal_invoice_ref = ?,
+            ewaste_cert_no = ?, ewaste_recycler_auth = ?, ewaste_norm = ?,
+            ewaste_weight_kg = ?, remarks = ?, updated_at = ?
+        WHERE id = ?
+        """,
+        (method, status_val, disposal_date, buyer, sale_value, invoice_ref, cert_no, recycler_auth, ewaste_norm, weight_kg, remarks, now_iso, item_id),
+    )
+    log_history(
+        db,
+        session["staff_name"],
+        "Scrap Register",
+        old_d["asset_id"],
+        "DisposeAsset",
+        f"Updated disposal for {old_d['asset_id']}: {method} ({status_val})" + (f" | Buyer/Recycler: {buyer}" if buyer else ""),
+        old_d,
+        data,
+    )
+    db.commit()
+    return jsonify({"ok": True, "id": item_id, "disposal_status": status_val})
+
+
+@app.route("/api/scrap/<int:item_id>/ewaste-cert", methods=["POST"])
+@require_perm("scrap", "write")
+def upload_ewaste_cert(item_id):
+    db = get_db()
+    row = db.execute("SELECT * FROM assets WHERE id = ?", (item_id,)).fetchone()
+    if not row:
+        return jsonify({"error": "Scrap asset not found"}), 404
+    f = request.files.get("file")
+    if not f or not f.filename:
+        return jsonify({"error": "Certificate file is required"}), 400
+    ext = os.path.splitext(f.filename)[1].lower()
+    if ext not in {".pdf", ".png", ".jpg", ".jpeg", ".webp"}:
+        return jsonify({"error": "Allowed formats: PDF, PNG, JPG, WEBP"}), 400
+    safe_name = f"ewaste_{item_id}_{datetime.datetime.now().strftime('%Y%m%d%H%M%S')}_{secure_filename(f.filename)}"
+    f.save(os.path.join(EWASTE_CERT_DIR, safe_name))
+    now_iso = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    db.execute("UPDATE assets SET ewaste_cert_file = ?, updated_at = ? WHERE id = ?", (safe_name, now_iso, item_id))
+    log_history(db, session["staff_name"], "Scrap Register", row["asset_id"], "UploadEWasteCert", f"Uploaded E-Waste/Disposal certificate {safe_name}")
+    db.commit()
+    return jsonify({"ok": True, "filename": safe_name})
+
+
+@app.route("/api/scrap/<int:item_id>/ewaste-cert/download", methods=["GET"])
+@require_perm("scrap", "read")
+def download_ewaste_cert(item_id):
+    db = get_db()
+    row = db.execute("SELECT ewaste_cert_file FROM assets WHERE id = ?", (item_id,)).fetchone()
+    if not row or not row["ewaste_cert_file"]:
+        return jsonify({"error": "No uploaded certificate found"}), 404
+    path = os.path.join(EWASTE_CERT_DIR, os.path.basename(row["ewaste_cert_file"]))
+    if not os.path.exists(path):
+        return jsonify({"error": "Certificate file missing on disk"}), 404
+    return send_file(path, as_attachment=False)
+
+
+@app.route("/scrap-ewaste-certificate/<int:item_id>", methods=["GET"])
+@require_perm("scrap", "read")
+def render_scrap_ewaste_certificate(item_id):
+    db = get_db()
+    row = db.execute("SELECT * FROM assets WHERE id = ?", (item_id,)).fetchone()
+    if not row:
+        return "Scrap asset not found", 404
+    a = dict(row)
+    brand = {r["key"]: r["value"] for r in db.execute("SELECT key, value FROM app_settings").fetchall()}
+    bname = html.escape(brand.get("brand_name") or "IT Inventory Portal")
+    bcolor = html.escape(brand.get("brand_color") or "#0F172A")
+    cert_no = html.escape(a.get("ewaste_cert_no") or f"EW-{a.get('asset_id') or item_id}-{datetime.date.today().strftime('%Y%m%d')}")
+    norm = html.escape(a.get("ewaste_norm") or "E-Waste (Management) Rules, 2022 (CPCB / SPCB Form-6 Manifest)")
+    buyer = html.escape(a.get("disposal_buyer") or "Authorized E-Waste Recycler / Buyer")
+    auth_no = html.escape(a.get("ewaste_recycler_auth") or "Pending CPCB/SPCB Authorization Ref")
+    disp_date = html.escape(a.get("disposal_date") or a.get("scrap_date") or datetime.date.today().strftime("%Y-%m-%d"))
+    method = html.escape(a.get("disposal_method") or "E-Waste Recycled")
+    status_val = html.escape(a.get("disposal_status") or "Disposed - E-Waste Certified")
+    inv_ref = html.escape(a.get("disposal_invoice_ref") or "—")
+    sale_val = html.escape(a.get("disposal_sale_value") or "—")
+    weight_kg = html.escape(a.get("ewaste_weight_kg") or "—")
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>E-Waste Disposal Certificate — {cert_no}</title>
+<style>
+  body {{ font-family: 'Segoe UI', Arial, sans-serif; margin: 0; padding: 28px; color: #0F172A; background: #F1F5F9; }}
+  .sheet {{ max-width: 860px; margin: 0 auto; background: #fff; border: 2px solid #0F172A; padding: 30px 36px; border-radius: 6px; }}
+  .hdr {{ display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid {bcolor}; padding-bottom: 14px; margin-bottom: 18px; }}
+  .hdr h1 {{ margin: 0; font-size: 20px; color: {bcolor}; text-transform: uppercase; letter-spacing: .5px; }}
+  .sub {{ font-size: 12px; color: #475569; margin-top: 4px; }}
+  .badge {{ display: inline-block; padding: 4px 10px; border-radius: 4px; font-size: 11px; font-weight: 700; background: #ECFDF5; color: #047857; border: 1px solid #A7F3D0; }}
+  table {{ width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 13px; }}
+  th, td {{ border: 1px solid #CBD5E1; padding: 8px 10px; text-align: left; }}
+  th {{ background: #F8FAFC; width: 28%; color: #334155; }}
+  .decl {{ background: #F8FAFC; border: 1px solid #CBD5E1; border-left: 4px solid #047857; padding: 12px 14px; font-size: 12.5px; line-height: 1.55; margin: 16px 0; }}
+  .signs {{ display: grid; grid-template-columns: 1fr 1fr; gap: 36px; margin-top: 38px; }}
+  .sig-box {{ border-top: 1px solid #475569; padding-top: 8px; font-size: 12px; color: #334155; }}
+  .no-print {{ text-align: right; max-width: 860px; margin: 0 auto 12px; }}
+  .btn {{ padding: 8px 16px; border: none; border-radius: 6px; background: {bcolor}; color: #fff; cursor: pointer; font-weight: 600; }}
+  @media print {{ body {{ background: #fff; padding: 0; }} .no-print {{ display: none; }} .sheet {{ border: 1px solid #000; }} }}
+</style></head><body>
+<div class="no-print"><button class="btn" onclick="window.print()">Print / Save PDF</button></div>
+<div class="sheet">
+  <div class="hdr">
+    <div>
+      <h1>Certificate of E-Waste Disposal &amp; Recycling</h1>
+      <div class="sub"><strong>{bname}</strong> &bull; Issued under <strong>{norm}</strong></div>
+    </div>
+    <div style="text-align:right;">
+      <div class="badge">GOVT. NORMS COMPLIANT</div>
+      <div class="sub" style="margin-top:6px;"><strong>Cert No:</strong> {cert_no}<br><strong>Date:</strong> {disp_date}</div>
+    </div>
+  </div>
+  <table>
+    <tr><th>Asset / Scrap ID</th><td><strong>{html.escape(a.get('asset_id') or '')}</strong></td><th>Category</th><td>{html.escape(a.get('category') or '')}</td></tr>
+    <tr><th>Item Description</th><td>{html.escape(a.get('item_description') or '')}</td><th>Make / Model</th><td>{html.escape(a.get('make_model') or '—')}</td></tr>
+    <tr><th>Serial Number</th><td>{html.escape(a.get('serial_number') or '—')}</td><th>Quantity / Weight</th><td>{a.get('quantity') or 1} Unit(s) &bull; {weight_kg} kg</td></tr>
+    <tr><th>Scrap Date &amp; Reason</th><td>{html.escape(a.get('scrap_date') or '—')} ({html.escape(a.get('scrap_reason') or '—')})</td><th>Scrap Approved By</th><td>{html.escape(a.get('approved_by') or '—')}</td></tr>
+  </table>
+  <table>
+    <tr><th>Disposal Method</th><td><strong>{method}</strong></td><th>Disposal Status</th><td><strong>{status_val}</strong></td></tr>
+    <tr><th>Buyer / Authorized Recycler</th><td><strong>{buyer}</strong></td><th>CPCB / SPCB Auth No.</th><td>{auth_no}</td></tr>
+    <tr><th>Invoice / Form-6 Manifest Ref</th><td>{inv_ref}</td><th>Sale / Scrap Value</th><td>{sale_val}</td></tr>
+    <tr><th>Applicable Govt. Norm</th><td colspan="3">{norm}</td></tr>
+  </table>
+  <div class="decl">
+    <strong>Compliance Declaration (E-Waste Management Rules, 2022 / CPCB &amp; SPCB Guidelines):</strong><br>
+    This is to certify that the above-mentioned end-of-life IT equipment / electronic waste has been decommissioned, cleared of organizational data, and handed over for environmentally sound dismantling/recycling or authorized disposal in accordance with the <strong>{norm}</strong>. Channelization records are maintained for statutory audit and Form-2 / Form-6 reporting.
+  </div>
+  <div class="signs">
+    <div class="sig-box"><strong>Authorized Signatory (Generator / IT Dept)</strong><br>{bname}<br>Date: {disp_date}</div>
+    <div class="sig-box"><strong>Authorized Signatory (Recycler / Buyer)</strong><br>{buyer}<br>Auth Ref: {auth_no}</div>
+  </div>
+</div></body></html>"""
 
 
 @app.route("/api/health", methods=["GET"])

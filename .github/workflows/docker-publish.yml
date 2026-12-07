@@ -61,6 +61,14 @@ jobs:
             type=sha,prefix=sha-
             type=raw,value=latest,enable={{is_default_branch}}
 
+      - name: Validate Docker Compose & Nginx config
+        env:
+          IT_SECRET_KEY: ci-validation-secret-key-placeholder
+          IT_VAULT_KEY: ci-validation-vault-key-32bytes!!
+        run: |
+          docker compose config -q
+          docker run --rm -v "${{ github.workspace }}/nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro" nginx:1.27-alpine nginx -t
+
       - name: Build and push container image
         uses: docker/build-push-action@v6
         with:

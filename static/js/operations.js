@@ -379,7 +379,7 @@
           <td>${statusBadge(h.audit_status === 'Pending Audit' ? 'Pending' : 'OK')}</td>
           <td>${h.missing_items || '—'}</td><td>${h.damaged_items || '—'}</td>
           <td>${h.pending_actions || '—'}</td><td>${h.key_notes || '—'}</td>
-          <td style="white-space:nowrap;">${adm ? `<button class="btn btn-outline btn-sm" onclick='openHandoverModal(${JSON.stringify(h)})'>Edit</button> <button class="btn btn-danger btn-sm" onclick="deleteHandover(${h.id})">Delete</button>` : '—'}</td>
+          <td style="white-space:nowrap;">${adm ? `<button class="btn btn-outline btn-sm" onclick="openHandoverModal(${h.id})">Edit</button> <button class="btn btn-danger btn-sm" onclick="deleteHandover(${h.id})">Delete</button>` : '—'}</td>
         </tr>`;
       }).join('');
     }
@@ -411,6 +411,7 @@
     }
 
     function openHandoverModal(h = null) {
+      if (typeof h === 'number') h = (state.handovers || []).find(x => x.id === h) || null;
       document.getElementById('handover-modal-title').textContent = h ? `Edit Handover (${h.handover_date})` : 'Log Shift Handover';
       document.getElementById('h-id').value = h?.id || '';
       ['handover_date','outgoing_shift','outgoing_person','incoming_shift','incoming_person','it_store_checked','pedestals_checked','inventory_updated','open_tickets_reviewed','missing_items','damaged_items','pending_actions','key_notes'].forEach(f => {
@@ -774,20 +775,22 @@
       document.getElementById('up-role').innerHTML = roleOpts;
       renderRbacMatrix();
 
+      state.users = users;
       document.getElementById('users-tbody').innerHTML = users.map(u => `
         <tr>
           <td><strong>${u.username}</strong></td><td>${u.login_id || u.username}</td><td>${u.email || '—'}</td><td>${u.full_name}</td>
           <td><select onchange="updateUserRole(${u.id}, this.value)">${rbac.roles.map(r => `<option value="${r.name}" ${r.name === u.role ? 'selected' : ''}>${r.name}</option>`).join('')}</select></td>
           <td>${u.created_at}</td>
           <td style="white-space:nowrap;">
-            <button class="btn btn-outline btn-sm" onclick='openUserProfileModal(${JSON.stringify(u)})'>Edit Profile</button>
-            <button class="btn btn-outline btn-sm" onclick="resetUserPw(${u.id}, '${u.username}')">Reset Password</button>
+            <button class="btn btn-outline btn-sm" onclick="openUserProfileModal(${u.id})">Edit Profile</button>
+            <button class="btn btn-outline btn-sm" onclick="resetUserPw(${u.id})">Reset Password</button>
             <button class="btn btn-danger btn-sm" onclick="deleteUser(${u.id})">Delete</button>
           </td>
         </tr>`).join('');
     }
 
     function openUserProfileModal(u) {
+      if (typeof u === 'number') u = (state.users || []).find(x => x.id === u) || {};
       document.getElementById('up-id').value = u.id;
       document.getElementById('up-username').value = u.username || '';
       document.getElementById('up-loginid').value = u.login_id || '';
@@ -908,6 +911,7 @@
     }
 
     function resetUserPw(uid, uname) {
+      if (!uname) uname = (state.users || []).find(x => x.id === uid)?.username || '';
       document.getElementById('rpw-uid').value = uid;
       document.getElementById('rpw-uname').value = uname;
       document.getElementById('rpw-title').textContent = `Reset Password — ${uname}`;

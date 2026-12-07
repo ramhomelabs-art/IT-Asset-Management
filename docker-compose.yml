@@ -6,20 +6,21 @@ services:
       dockerfile: Dockerfile
     container_name: it-asset-management
     restart: unless-stopped
-    ports:
-      - "${IT_PORT:-8080}:8080"
+    expose:
+      - "8080"
     environment:
       APP_ENV: production
       IT_HOST: 0.0.0.0
       IT_PORT: 8080
       IT_THREADS: ${IT_THREADS:-8}
-      IT_SECRET_KEY: ${IT_SECRET_KEY:-change-this-to-a-long-random-secret-in-production}
+      IT_TRUST_PROXY: ${IT_TRUST_PROXY:-1}
+      IT_SECRET_KEY: ${IT_SECRET_KEY:?Set IT_SECRET_KEY in .env before starting Docker}
       IT_COOKIE_SECURE: ${IT_COOKIE_SECURE:-0}
       IT_DB_PATH: /app/data/inventory.db
       IT_BACKUP_DIR: /app/data/backups
       IT_UPLOAD_DIR: /app/data/uploads
       IT_VAULT_DIR: /app/data/vault
-      IT_VAULT_KEY: ${IT_VAULT_KEY:-change-this-vault-key-in-production}
+      IT_VAULT_KEY: ${IT_VAULT_KEY:?Set IT_VAULT_KEY in .env before starting Docker}
       IT_AUTH_MODE: ${IT_AUTH_MODE:-hybrid}
       ENTRA_TENANT_ID: ${ENTRA_TENANT_ID:-}
       ENTRA_CLIENT_ID: ${ENTRA_CLIENT_ID:-}
@@ -34,6 +35,27 @@ services:
       timeout: 5s
       retries: 3
       start_period: 15s
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: it-asset-nginx
+    restart: unless-stopped
+    depends_on:
+      it-asset-management:
+        condition: service_healthy
+    ports:
+      - "${NGINX_HTTP_PORT:-80}:80"
+      - "${NGINX_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./static:/usr/share/nginx/html/static:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/nginx-health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
 volumes:
   itam_data:

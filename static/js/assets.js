@@ -60,10 +60,10 @@
           <td>${a.condition || ''}</td><td>${statusBadge(a.status)}</td><td>${a.location || ''}</td>
           <td>${a.assigned_to || ''}</td><td>${statusBadge(a.verification)}</td><td>${a.created_by || 'admin'}</td>
           <td><div class="actions-cell">
-            ${canW && a.status !== 'Scrap' && !isAssigned ? `<button class="btn btn-primary btn-sm" onclick="openAssignModal('asset', ${a.id}, '${a.asset_id} - ${a.item_description || ''}', ${a.quantity || 1}, ${isFaulty})">Assign</button>` : ''}
+            ${canW && a.status !== 'Scrap' && !isAssigned ? `<button class="btn btn-primary btn-sm" onclick="openAssignById('asset', ${a.id})">Assign</button>` : ''}
             ${canW && isAssigned ? `<button class="btn btn-success btn-sm" onclick="returnToStock(${a.id})">Return</button>` : ''}
             ${a.assigned_to && a.assigned_to !== 'IT Storage' ? `<a class="btn btn-outline btn-sm" target="_blank" href="/allotment-form/${a.id}">Form</a>` : ''}
-            ${!isAssigned ? (canW && ownerOk ? `<button class="btn btn-outline btn-sm" onclick='openAssetModal(${JSON.stringify(a)})'>Edit</button>` : '<span class="locked-pill">Read-Only</span>') : ''}
+            ${!isAssigned ? (canW && ownerOk ? `<button class="btn btn-outline btn-sm" onclick="openAssetModal(${a.id})">Edit</button>` : '<span class="locked-pill">Read-Only</span>') : ''}
             ${!isAssigned && canD && ownerOk ? `<button class="btn btn-danger btn-sm" onclick="deleteAsset(${a.id})">Delete</button>` : ''}
           </div></td>
         </tr>`;
@@ -120,9 +120,106 @@
         </tr>`;
       }).join('') || '<tr><td colspan="11" style="text-align:center;color:var(--muted)">No standby assets</td></tr>';
 
-      document.getElementById('scrap-tbody').innerHTML = state.assets.filter(a => a.listed_in === 'Scrap').map(a => `
-        <tr><td><a href="javascript:void(0)" onclick="openTimeline(${a.id})" style="color:var(--brand); font-weight:700; text-decoration:none;">${a.asset_id}</a></td><td>${a.category || ''}</td><td>${a.item_description || ''}</td><td>${a.serial_number || ''}</td><td>${a.quantity || 1}</td><td>${a.scrap_date || ''}</td><td>${a.scrap_reason || ''}</td><td>${a.approved_by || ''}</td><td>${a.disposal_method || ''}</td><td>${statusBadge(a.disposal_status || 'Approved')}</td><td>${a.remarks || ''}</td></tr>
-      `).join('') || '<tr><td colspan="11" style="text-align:center;color:var(--muted)">No scrapped assets</td></tr>';
+      renderScrapTable();
+    }
+
+    function renderScrapTable() {
+      const tb = document.getElementById('scrap-tbody');
+      if (!tb) return;
+      const canW = hasPerm('scrap', 'write');
+      const q = (document.getElementById('scrap-search')?.value || '').trim().toLowerCase();
+      const st = document.getElementById('scrap-filter-status')?.value || '';
+      const allScrap = (state.assets || []).filter(a => a.listed_in === 'Scrap');
+      const rows = allScrap.filter(a => {
+        if (st && (a.disposal_status || 'Approved') !== st) return false;
+        if (!q) return true;
+        return [a.asset_id, a.category, a.item_description, a.serial_number, a.disposal_buyer, a.ewaste_cert_no, a.disposal_invoice_ref]
+          .some(v => (v || '').toLowerCase().includes(q));
+      });
+      const sumEl = document.getElementById('scrap-summary-text');
+      if (sumEl) sumEl.textContent = `${rows.length} of ${allScrap.length} scrapped record(s)`;
+      tb.innerHTML = rows.map(a => {
+        const certInfo = [
+          a.disposal_buyer ? `<strong>${a.disposal_buyer}</strong>` : '',
+          a.disposal_sale_value ? `Value: ${a.disposal_sale_value}` : '',
+          a.ewaste_cert_no ? `Cert: <code>${a.ewaste_cert_no}</code>` : '',
+          a.disposal_invoice_ref ? `Ref: ${a.disposal_invoice_ref}` : ''
+        ].filter(Boolean).join('<br>');
+        const acts = [
+          canW ? `<button class="btn btn-primary btn-sm" onclick="openScrapDisposeModal(${a.id})">Dispose / Sold</button>` : '',
+          `<a class="btn btn-outline btn-sm" target="_blank" href="/scrap-ewaste-certificate/${a.id}">E-Waste Cert</a>`,
+          a.ewaste_cert_file ? `<a class="btn btn-outline btn-sm" target="_blank" href="/api/scrap/${a.id}/ewaste-cert/download">View File</a>` : ''
+        ].filter(Boolean).join(' ');
+        return `
+          <tr>
+            <td><a href="javascript:void(0)" onclick="openTimeline(${a.id})" style="color:var(--brand); font-weight:700; text-decoration:none;">${a.asset_id}</a></td>
+            <td>${a.category || ''}</td>
+            <td>${a.item_description || ''}</td>
+            <td>${a.serial_number || ''}</td>
+            <td>${a.quantity || 1}</td>
+            <td>${a.scrap_date || ''}</td>
+            <td>${a.scrap_reason || ''}</td>
+            <td>${a.disposal_method || ''}</td>
+            <td>${statusBadge(a.disposal_status || 'Approved')}</td>
+            <td style="font-size:12px;">${certInfo || '<span style="color:var(--muted);">—</span>'}</td>
+            <td><div class="actions-cell">${acts}</div></td>
+          </tr>`;
+      }).join('') || '<tr><td colspan="11" style="text-align:center;color:var(--muted)">No scrapped assets</td></tr>';
+    }
+
+    function openScrapDisposeModal(id) {
+      const a = (state.assets || []).find(x => x.id === id);
+      if (!a) return;
+      document.getElementById('sd-id').value = id;
+      document.getElementById('sd-label').value = `${a.asset_id} — ${a.item_description || ''} (SN: ${a.serial_number || 'N/A'})`;
+      document.getElementById('sd-method').value = a.disposal_method || 'E-Waste Recycled';
+      document.getElementById('sd-status').value = a.disposal_status && a.disposal_status !== 'Approved' ? a.disposal_status : 'Disposed - E-Waste Certified';
+      document.getElementById('sd-date').value = a.disposal_date || new Date().toISOString().slice(0, 10);
+      document.getElementById('sd-buyer').value = a.disposal_buyer || '';
+      document.getElementById('sd-value').value = a.disposal_sale_value || '';
+      document.getElementById('sd-invoice').value = a.disposal_invoice_ref || '';
+      document.getElementById('sd-norm').value = a.ewaste_norm || 'E-Waste (Management) Rules, 2022 (CPCB Form-6)';
+      document.getElementById('sd-auth').value = a.ewaste_recycler_auth || '';
+      document.getElementById('sd-cert-no').value = a.ewaste_cert_no || '';
+      document.getElementById('sd-weight').value = a.ewaste_weight_kg || '';
+      document.getElementById('sd-remarks').value = a.remarks || '';
+      const f = document.getElementById('sd-cert-file');
+      if (f) f.value = '';
+      openModal('scrap-dispose-modal');
+    }
+
+    async function submitScrapDisposal() {
+      const id = document.getElementById('sd-id').value;
+      const certNoInput = document.getElementById('sd-cert-no').value.trim();
+      const autoCert = certNoInput || `EW-${id}-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}`;
+      try {
+        await api(`/api/scrap/${id}/dispose`, {
+          method: 'POST',
+          body: JSON.stringify({
+            disposal_method: document.getElementById('sd-method').value,
+            disposal_status: document.getElementById('sd-status').value,
+            disposal_date: document.getElementById('sd-date').value,
+            disposal_buyer: document.getElementById('sd-buyer').value.trim(),
+            disposal_sale_value: document.getElementById('sd-value').value.trim(),
+            disposal_invoice_ref: document.getElementById('sd-invoice').value.trim(),
+            ewaste_norm: document.getElementById('sd-norm').value,
+            ewaste_recycler_auth: document.getElementById('sd-auth').value.trim(),
+            ewaste_cert_no: autoCert,
+            ewaste_weight_kg: document.getElementById('sd-weight').value.trim(),
+            remarks: document.getElementById('sd-remarks').value.trim(),
+          })
+        });
+        const f = document.getElementById('sd-cert-file')?.files?.[0];
+        if (f) {
+          const fd = new FormData();
+          fd.append('file', f);
+          const res = await fetch(`/api/scrap/${id}/ewaste-cert`, { method: 'POST', body: fd });
+          if (!res.ok) throw new Error((await res.json()).error || 'Certificate upload failed');
+        }
+        closeModal('scrap-dispose-modal');
+        toast('Scrap disposal & E-Waste certificate saved');
+        await Promise.all([loadAssets(), loadDashboard()]);
+      } catch (e) { alert(e.message); }
     }
 
     function getLoanerPool() {
@@ -326,7 +423,21 @@
       syncAssetDescriptionOptions();
     }
 
+    function openAssignById(type, id) {
+      if (type === 'storage') {
+        const s = (state.storage || []).find(x => x.id === id);
+        if (!s) return;
+        const isFaulty = ['faulty','damaged','poor'].includes((s.condition || '').toLowerCase());
+        return openAssignModal('storage', s.id, `${s.storage_id} - ${s.item_description || ''}`, s.available_stock || s.quantity || 1, isFaulty);
+      }
+      const a = (state.assets || []).find(x => x.id === id);
+      if (!a) return;
+      const isFaulty = ['faulty','damaged','poor'].includes((a.condition || '').toLowerCase()) && a.status !== 'Scrap';
+      return openAssignModal('asset', a.id, `${a.asset_id} - ${a.item_description || ''}`, a.quantity || 1, isFaulty);
+    }
+
     function openAssetModal(a = null) {
+      if (typeof a === 'number') a = (state.assets || []).find(x => x.id === a) || null;
       document.getElementById('asset-modal-title').textContent = a ? `Edit ${a.asset_id}` : 'Add IT Asset';
       document.getElementById('a-id').value = a?.id || '';
       const aidEl = document.getElementById('a-asset_id');
@@ -440,9 +551,9 @@
             <div style="display:flex; flex-wrap:wrap; gap:6px;">
               ${a.assigned_to && a.assigned_to !== 'IT Storage' ? `<a class="btn btn-outline btn-sm" target="_blank" href="/allotment-form/${a.id}">Allotment Form PDF</a>` : ''}
               ${canW && a.assigned_to && a.assigned_to !== 'IT Storage' ? `<button class="btn btn-outline btn-sm" onclick="openAssetSignModal(${a.id}, 'employee')">${a.employee_signed_at ? 'Signed (' + a.employee_signed_at + ')' : 'Employee Sign'}</button><button class="btn btn-outline btn-sm" onclick="copyAssetSignLink(${a.id})">Copy Sign Link</button>` : ''}
-              ${canW && a.status !== 'Scrap' ? `<button class="btn btn-primary btn-sm" onclick="closeModal('timeline-modal'); openAssignModal('asset', ${a.id}, '${a.asset_id} - ${a.item_description || ''}', ${a.quantity || 1}, ${isFaulty})">Assign</button>` : ''}
+              ${canW && a.status !== 'Scrap' ? `<button class="btn btn-primary btn-sm" onclick="closeModal('timeline-modal'); openAssignById('asset', ${a.id})">Assign</button>` : ''}
               ${canW && ['In Use','Standby','Temporary','Replacement'].includes(a.status) ? `<button class="btn btn-success btn-sm" onclick="closeModal('timeline-modal'); returnToStock(${a.id})">Return to Stock</button>` : ''}
-              ${canW && canEditRow(a.created_by) ? `<button class="btn btn-outline btn-sm" onclick='closeModal("timeline-modal"); openAssetModal(${JSON.stringify(a)})'>Edit</button>` : ''}
+              ${canW && canEditRow(a.created_by) ? `<button class="btn btn-outline btn-sm" onclick="closeModal('timeline-modal'); openAssetModal(${a.id})">Edit</button>` : ''}
             </div>
           </div>
           <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(185px,1fr)); gap:8px; background:#F8FAFC; border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin-bottom:14px; font-size:12.5px;">

@@ -8,6 +8,7 @@ __pycache__/
 venv/
 backups/
 uploads/
+vault/
 *.log
 .DS_Store
 Thumbs.db

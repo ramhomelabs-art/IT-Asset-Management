@@ -93,7 +93,7 @@ class VaultStorage:
 
     def write_immutable_pdf(self, doc_uid, version_label, pdf_bytes):
         """Write finalized PDF into YYYY/MM vault path and mark read-only (never overwrite existing final version)."""
-        now = datetime.datetime.utcnow()
+        now = datetime.datetime.now(datetime.timezone.utc)
         sub = os.path.join("documents", now.strftime("%Y"), now.strftime("%m"))
         os.makedirs(os.path.join(self.root_dir, sub), exist_ok=True)
         fname = f"{doc_uid}_v{version_label}.pdf"
@@ -172,7 +172,9 @@ def decode_and_validate_png(b64_str, max_bytes=2 * 1024 * 1024):
 
 def get_vault():
     cfg = get_config()
-    return VaultStorage(cfg.VAULT_DIR, vault_key=cfg.VAULT_KEY, secret_fallback=cfg.SECRET_KEY)
+    vdir = os.environ.get("IT_VAULT_DIR", cfg.VAULT_DIR)
+    vkey = os.environ.get("IT_VAULT_KEY", cfg.VAULT_KEY)
+    return VaultStorage(vdir, vault_key=vkey, secret_fallback=cfg.SECRET_KEY)
 
 
 # ── Sliding-Window Rate Limiter ───────────────────────────────────────────────
@@ -204,7 +206,7 @@ def client_ip():
 
 # ── Security Logging Helper ───────────────────────────────────────────────────
 def record_security_event(db, event_type, detail, actor_identifier="", outcome="DENIED"):
-    now_utc = datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+    now_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     ip = client_ip()
     ua = (request.headers.get("User-Agent") or "")[:240]
     security_logger.warning("%s outcome=%s actor=%s ip=%s detail=%s", event_type, outcome, actor_identifier, ip, detail)
