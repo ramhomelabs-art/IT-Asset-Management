@@ -402,6 +402,7 @@
               <button class="btn btn-primary btn-sm" id="audit-tab-assets-btn" onclick="switchAuditMode('assets')">IT Assets</button>
               <button class="btn btn-outline btn-sm" id="audit-tab-acc-btn" onclick="switchAuditMode('accessories')">Accessories</button>
               <input class="search-input" id="audit-search" placeholder="Search ID, category, location..." oninput="renderAudit()">
+              <button type="button" class="btn btn-outline btn-sm" onclick="openAuditHistoryModal()">Audit History &amp; Log</button>
             </div>
             <div id="audit-write-actions" style="display:flex; gap:8px;">
               <button class="btn btn-outline" onclick="auditSelected()">Audit Selected</button>
@@ -425,15 +426,6 @@
               </tr></thead>
               <tbody id="audit-acc-tbody"></tbody>
             </table>
-          </div>
-          <div class="card" style="margin-top:18px;">
-            <div class="card-header"><div class="card-title">Audit History & Verification Log</div><div class="card-sub">Complete record of all audits and pending triggers</div></div>
-            <div class="table-wrap">
-              <table>
-                <thead><tr><th>Timestamp</th><th>Audited By</th><th>Asset / Scope</th><th>Action</th><th>Details</th></tr></thead>
-                <tbody id="audit-history-tbody"></tbody>
-              </table>
-            </div>
           </div>
         </section>
 
@@ -937,6 +929,25 @@
         <div class="field"><label>Remarks</label><input id="sc-remarks" placeholder="Optional notes" /></div>
       </div>
       <div class="modal-footer"><button class="btn btn-outline" onclick="closeModal('scrap-modal')">Cancel</button><button class="btn btn-danger" onclick="submitMoveToScrap()">Submit for Scrap Approval</button></div>
+    </div>
+  </div>
+
+  <!-- AUDIT HISTORY & VERIFICATION LOG MODAL -->
+  <div class="modal-backdrop" id="audit-history-modal">
+    <div class="modal" style="max-width:960px;">
+      <div class="modal-header">
+        <div>
+          <span class="modal-title">Audit History &amp; Verification Log</span>
+          <div style="font-size:12px; color:var(--muted);">Complete record of all audits and pending triggers</div>
+        </div>
+        <button type="button" class="modal-x" aria-label="Close" onclick="closeModal('audit-history-modal')">&times;</button>
+      </div>
+      <div class="table-wrap" style="max-height:60vh; overflow-y:auto;">
+        <table>
+          <thead><tr><th>Timestamp</th><th>Audited By</th><th>Asset / Scope</th><th>Action</th><th>Details</th></tr></thead>
+          <tbody id="audit-history-tbody"></tbody>
+        </table>
+      </div>
     </div>
   </div>
 

@@ -20,9 +20,20 @@
       document.getElementById('audit-tab-assets-btn').textContent = `IT Assets (${(data.assets || []).length})`;
       document.getElementById('audit-tab-acc-btn').textContent = `Accessories (${(data.accessories || []).length})`;
       renderAudit();
-      document.getElementById('audit-history-tbody').innerHTML = (data.audit_history || []).map(h => `
+      renderAuditHistoryRows();
+    }
+
+    function renderAuditHistoryRows() {
+      const tb = document.getElementById('audit-history-tbody');
+      if (!tb) return;
+      tb.innerHTML = ((state.audit && state.audit.audit_history) || []).map(h => `
         <tr><td style="white-space:nowrap;">${h.timestamp}</td><td><strong>${h.staff_name}</strong></td><td>${h.record_id || '—'}</td><td>${statusBadge(h.action)}</td><td>${h.summary || ''}</td></tr>
       `).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--muted)">No audit history yet</td></tr>';
+    }
+
+    function openAuditHistoryModal() {
+      renderAuditHistoryRows();
+      openModal('audit-history-modal');
     }
 
     function renderAudit() {
