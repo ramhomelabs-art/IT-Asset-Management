@@ -630,6 +630,9 @@
         if (hasPerm('approvals', 'read')) loadApprovals();
         if (!res.pending_approval && type === 'asset') {
           window.open(`/allotment-form/${id}`, '_blank');
+        } else if (!res.pending_approval && type === 'storage-unit') {
+          const [sid] = String(id).split(':');
+          if (sid && typeof openAccDetailModal === 'function') openAccDetailModal(Number(sid));
         }
       } catch (e) { uiAlert(e.message); }
     }

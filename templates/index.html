@@ -1282,7 +1282,7 @@
           <div class="field"><label>Locker / Storage ID</label><select id="s-storage_id"></select></div>
           <div class="field"><label>Location</label><select id="s-location"></select></div>
           <div class="field"><label>Accessory Category</label><select id="s-category" onchange="onStorageCategoryChange()"></select></div>
-          <div class="field"><label>Item Description</label><select id="s-item_description"></select></div>
+          <div class="field"><label>Item Description</label><input id="s-item_description" list="s-item_desc_list" placeholder="Select or type item description..." /><datalist id="s-item_desc_list"></datalist></div>
           <div class="field"><label>Make</label><input id="s-make" placeholder="e.g. Logitech, Dell, Jabra" oninput="applyDefaultsToStorageUnits()" /></div>
           <div class="field"><label>Model</label><input id="s-model" placeholder="e.g. MX Master 3S, WD19S" oninput="applyDefaultsToStorageUnits()" /></div>
           <div class="field">
@@ -1381,6 +1381,7 @@
         </table>
       </div>
       <div class="modal-footer">
+        <button type="button" class="btn btn-primary hidden" id="acc-units-add-btn" onclick="addStorageUnitInModal()">+ Add Accessory</button>
         <button class="btn btn-outline" onclick="if(activeAccItemId) openAccQr(activeAccItemId)">QR Label</button>
         <button class="btn btn-outline hidden" id="acc-units-edit-btn" onclick="enableAccUnitsEdit()">Edit</button>
         <button class="btn btn-primary hidden" id="acc-units-save-btn" onclick="saveAccUnits()">Save Serial / Unit Details</button>

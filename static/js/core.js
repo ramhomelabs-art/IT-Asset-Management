@@ -781,10 +781,9 @@ function getDescriptionsForAssetCategory(cat) {
 
 function getDescriptionsForAccessoryCategory(cat) {
   const fromStorage = (state.storage || []).filter(s => !cat || s.category === cat).map(s => s.item_description).filter(Boolean);
-  const mapped = cat ? (ACC_CATEGORY_DESCRIPTIONS[cat] || []) : [];
-  const combined = Array.from(new Set([...mapped, ...fromStorage]));
-  if (combined.length) return combined;
-  return (state.lists['Item Description'] || []).map(x => x.value);
+  const mapped = cat ? (ACC_CATEGORY_DESCRIPTIONS[cat] || []) : Object.values(ACC_CATEGORY_DESCRIPTIONS).flat();
+  const fromLists = (state.lists['Item Description'] || []).map(x => x.value).filter(Boolean);
+  return Array.from(new Set([...mapped, ...fromStorage, ...fromLists]));
 }
 
 function generateNextAssetId({ isAccessory = false, site = '', category = '' } = {}) {
@@ -835,9 +834,16 @@ async function loadLists() {
   fillSelectValues('s-site', getAllKnownSites());
   fillSelectValues('s-location', getLocationsForSite(document.getElementById('s-site')?.value || '', true));
   fillSelectValues('s-storage_id', getLockersForSite(document.getElementById('s-site')?.value || ''));
-  const accCats = (state.lists['Accessory Category'] || []).map(x => x.value);
+  const accCats = Array.from(new Set([
+    ...(state.lists['Accessory Category'] || []).map(x => x.value),
+    ...(state.storage || []).map(s => s.category).filter(Boolean),
+  ]));
   fillSelectValues('s-category', accCats.length ? accCats : (state.lists['Category'] || []).map(x => x.value));
-  fillSelectValues('s-item_description', getDescriptionsForAccessoryCategory(document.getElementById('s-category')?.value || ''));
+  const sDescList = document.getElementById('s-item_desc_list');
+  if (sDescList) {
+    sDescList.innerHTML = getDescriptionsForAccessoryCategory(document.getElementById('s-category')?.value || '')
+      .map(v => `<option value="${v}">`).join('');
+  }
   fillSel('s-condition', 'Condition');
 
   fillSel('h-incoming_person', 'Staff');

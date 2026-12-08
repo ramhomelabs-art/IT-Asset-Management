@@ -2199,8 +2199,16 @@ def _apply_storage_assign(db, item_id, data, owner):
         "UPDATE storage_items SET issued_allocated = COALESCE(issued_allocated, 0) + ?, updated_at = ? WHERE id = ?",
         (qty, now_iso, item_id),
     )
+    assigned_to = (data.get("assigned_to") or "").strip()
+    if not data.get("_unit_already_marked"):
+        avail_units = db.execute(
+            "SELECT id FROM storage_units WHERE storage_item_id = ? AND status = 'Available' ORDER BY id LIMIT ?",
+            (item_id, qty),
+        ).fetchall()
+        for au in avail_units:
+            db.execute("UPDATE storage_units SET status = 'Issued', assigned_to = ? WHERE id = ?", (assigned_to, au["id"]))
     assign_status = data.get("status") or "In Use"
-    new_aid = s.get("asset_id") or f"ST-{s['storage_id']}-{uuid.uuid4().hex[:4].upper()}"
+    new_aid = data.get("unit_asset_id") or s.get("asset_id") or f"ST-{s['storage_id']}-{uuid.uuid4().hex[:4].upper()}"
     db.execute(
         """
         INSERT INTO assets (
@@ -4108,8 +4116,93 @@ def assign_storage_unit(item_id, unit_id):
     if u["status"] != "Available":
         return jsonify({"error": "This unit is already issued"}), 400
     db.execute("UPDATE storage_units SET status = 'Issued', assigned_to = ? WHERE id = ?", (assigned_to, unit_id))
-    _apply_storage_assign(db, item_id, {**data, "quantity": 1, "serial_number": u.get("serial_number", ""), "make_model": u.get("make_model", "")}, session["username"])
+    _apply_storage_assign(db, item_id, {**data, "quantity": 1, "serial_number": u.get("serial_number", ""), "make_model": u.get("make_model", ""), "unit_asset_id": u.get("asset_id") or "", "_unit_already_marked": True}, session["username"])
     log_history(db, session["staff_name"], "Accessories", f"{item_id}-U{unit_id}", "UnitAssign", f"Assigned unit (SN: {u.get('serial_number') or 'N/A'}) to {assigned_to}", u, data)
+    db.commit()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/storage/<int:item_id>/units", methods=["POST"])
+@require_perm("storage", "write")
+def add_storage_unit(item_id):
+    db = get_db()
+    st = db.execute("SELECT * FROM storage_items WHERE id = ?", (item_id,)).fetchone()
+    if not st:
+        return jsonify({"error": "Accessory not found"}), 404
+    s = dict(st)
+    data = request.get_json(silent=True) or {}
+    now_iso = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    existing_cnt = db.execute("SELECT COUNT(*) FROM storage_units WHERE storage_item_id = ?", (item_id,)).fetchone()[0]
+    parent_aid = (s.get("asset_id") or f"ACC-{item_id:03d}").strip()
+    u_aid = (data.get("asset_id") or f"{parent_aid}-{existing_cnt + 1:02d}").strip()
+    sn = (data.get("serial_number") or "").strip()
+    mk = (data.get("make") or s.get("make") or "").strip()
+    md = (data.get("model") or s.get("model") or "").strip()
+    mm = (data.get("make_model") or f"{mk} {md}".strip() or s.get("make_model") or "").strip()
+    cond = (data.get("condition") or s.get("condition") or "New").strip()
+    cur = db.execute(
+        "INSERT INTO storage_units (storage_item_id, asset_id, serial_number, make, model, make_model, condition, status, assigned_to, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'Available', '', ?)",
+        (item_id, u_aid, sn, mk, md, mm, cond, now_iso),
+    )
+    new_qty = max(existing_cnt + 1, _fmt_int(s.get("quantity"), 0) + 1)
+    db.execute("UPDATE storage_items SET quantity = ?, updated_at = ? WHERE id = ?", (new_qty, now_iso, item_id))
+    log_history(db, session["staff_name"], "Accessories", s["storage_id"], "UnitAdd", f"Added unit {u_aid} to {s['storage_id']}")
+    db.commit()
+    return jsonify({"ok": True, "unit_id": cur.lastrowid, "asset_id": u_aid})
+
+
+@app.route("/api/storage/<int:item_id>/units/<int:unit_id>", methods=["DELETE"])
+@require_perm("storage", "write")
+def delete_storage_unit(item_id, unit_id):
+    db = get_db()
+    st = db.execute("SELECT * FROM storage_items WHERE id = ?", (item_id,)).fetchone()
+    unit = db.execute("SELECT * FROM storage_units WHERE id = ? AND storage_item_id = ?", (unit_id, item_id)).fetchone()
+    if not st or not unit:
+        return jsonify({"error": "Accessory unit not found"}), 404
+    u = dict(unit)
+    if u.get("status") != "Available":
+        return jsonify({"error": "Return this unit before deleting it"}), 400
+    now_iso = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    db.execute("DELETE FROM storage_units WHERE id = ?", (unit_id,))
+    new_qty = max(0, _fmt_int(st["quantity"], 1) - 1)
+    db.execute("UPDATE storage_items SET quantity = ?, updated_at = ? WHERE id = ?", (new_qty, now_iso, item_id))
+    log_history(db, session["staff_name"], "Accessories", st["storage_id"], "UnitDelete", f"Deleted unit {u.get('asset_id') or unit_id} from {st['storage_id']}", u, None)
+    db.commit()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/storage/<int:item_id>/units/<int:unit_id>/return", methods=["POST"])
+@require_perm("storage", "write")
+def return_storage_unit(item_id, unit_id):
+    db = get_db()
+    st = db.execute("SELECT * FROM storage_items WHERE id = ?", (item_id,)).fetchone()
+    unit = db.execute("SELECT * FROM storage_units WHERE id = ? AND storage_item_id = ?", (unit_id, item_id)).fetchone()
+    if not st or not unit:
+        return jsonify({"error": "Accessory unit not found"}), 404
+    u = dict(unit)
+    if u.get("status") == "Available":
+        return jsonify({"error": "Unit is already Available"}), 400
+    today_str = datetime.date.today().strftime("%Y-%m-%d")
+    now_iso = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    prev_emp = u.get("assigned_to") or ""
+    db.execute("UPDATE storage_units SET status = 'Available', assigned_to = '' WHERE id = ?", (unit_id,))
+    db.execute(
+        "UPDATE storage_items SET issued_allocated = MAX(0, COALESCE(issued_allocated, 0) - 1), last_checked = ?, checked_by = ?, updated_at = ? WHERE id = ?",
+        (today_str, session["staff_name"], now_iso, item_id),
+    )
+    sn = (u.get("serial_number") or "").strip()
+    uaid = (u.get("asset_id") or "").strip()
+    if sn:
+        arow = db.execute("SELECT id FROM assets WHERE source_storage_id = ? AND serial_number = ? ORDER BY id DESC LIMIT 1", (item_id, sn)).fetchone()
+    elif uaid:
+        arow = db.execute("SELECT id FROM assets WHERE source_storage_id = ? AND asset_id = ? ORDER BY id DESC LIMIT 1", (item_id, uaid)).fetchone()
+    else:
+        arow = None
+    if not arow:
+        arow = db.execute("SELECT id FROM assets WHERE source_storage_id = ? AND assigned_to = ? ORDER BY id DESC LIMIT 1", (item_id, prev_emp)).fetchone()
+    if arow:
+        db.execute("DELETE FROM assets WHERE id = ?", (arow["id"],))
+    log_history(db, session["staff_name"], "Accessories", st["storage_id"], "UnitReturn", f"Returned unit {uaid or unit_id} from {prev_emp or 'User'}", u, None)
     db.commit()
     return jsonify({"ok": True})
 
